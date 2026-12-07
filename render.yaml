@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: giftologic-server
+    runtime: docker
+    dockerContext: .
+    dockerfilePath: ./apps/server/Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Comma-separated browser origins allowed to call the API (your Vercel URL).
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "50"
+      - key: JOB_TTL_MINUTES
+        value: "15"
+      - key: JOB_CONCURRENCY
+        value: "1"
+      - key: MAX_TOTAL_PIXELS
+        value: "20000000"

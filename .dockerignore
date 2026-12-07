@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+.git
+mod
+apps/web/*
+!apps/web/package.json
+**/*.log

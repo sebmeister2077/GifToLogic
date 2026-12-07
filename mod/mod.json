@@ -1,0 +1,9 @@
+{
+	"name": "giftologic",
+	"displayName": "GifToLogic",
+	"author": "sebmeister2077",
+	"description": "Convert GIFs, videos and images into schematics of logic displays and processors that play the animation. Files are converted by the GifToLogic server (configurable in the dialog).",
+	"version": "2.0.0",
+	"minGameVersion": "146",
+	"hidden": true
+}

@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import ffmpegStatic from 'ffmpeg-static';
+import { unzlibSync } from 'fflate';
+// @ts-expect-error gifenc ships without type declarations
+import { GIFEncoder } from 'gifenc';
+import { fromBase64, readSchematic } from '@giftologic/core';
+import { buildApp } from '../src/app.js';
+import type { AppContext } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+
+const ffmpegPath = ffmpegStatic as unknown as string;
+let ctx: AppContext;
+let tmp: string;
+
+function makeGif(width: number, height: number, frames: number): Uint8Array {
+  const gif = GIFEncoder();
+  const palette = [
+    [0, 0, 0],
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+  ];
+  for (let k = 0; k < frames; k++) {
+    const index = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) index[y * width + x] = x >= k * 4 && x < k * 4 + 8 ? 1 + (k % 3) : 0;
+    gif.writeFrame(index, width, height, { palette, delay: 100 });
+  }
+  gif.finish();
+  return gif.bytes();
+}
+
+async function upload(data: Uint8Array, filename: string) {
+  return ctx.app.inject({
+    method: 'POST',
+    url: '/api/uploads',
+    headers: { 'content-type': 'application/octet-stream', 'x-filename': filename },
+    payload: Buffer.from(data),
+  });
+}
+
+async function runJob(uploadId: string, options: Record<string, unknown>) {
+  const created = await ctx.app.inject({ method: 'POST', url: '/api/jobs', payload: { uploadId, options } });
+  expect(created.statusCode, created.body).toBe(202);
+  const id = created.json().id as string;
+  for (let i = 0; i < 600; i++) {
+    const status = (await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}` })).json();
+    if (status.status === 'done' || status.status === 'error') return { id, status };
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('Job timed out');
+}
+
+beforeAll(async () => {
+  tmp = mkdtempSync(path.join(os.tmpdir(), 'giftologic-test-'));
+  const config = { ...loadConfig({ ALLOWED_ORIGINS: 'https://giftologic.example' }), tempDir: tmp };
+  ctx = await buildApp(config, ffmpegPath);
+});
+
+afterAll(async () => {
+  await ctx.app.close();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('server', () => {
+  it('converts an animated GIF and serves the schematic and preview', async () => {
+    const up = await upload(makeGif(40, 40, 6), 'test.gif');
+    expect(up.statusCode, up.body).toBe(201);
+    expect(up.json().info).toMatchObject({ kind: 'animated', format: 'gif', frames: 6, width: 40, height: 40 });
+
+    const { id, status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 4, resample: 'nearest' });
+    expect(status.error).toBeNull();
+    expect(status.stats.frames).toBe(6);
+    expect(status.stats.simulatedAccuracy).toBe(1);
+
+    const result = (await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/result` })).json();
+    const schem = readSchematic(fromBase64(result.base64));
+    expect(schem.tiles.filter((t) => t.block === 'logic-display')).toHaveLength(1);
+    expect(schem.tiles.filter((t) => t.block === 'micro-processor').length).toBe(status.stats.processors);
+
+    const file = await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/result?format=msch` });
+    expect(file.headers['content-disposition']).toContain('.msch');
+    expect(file.rawPayload.subarray(0, 4).toString()).toBe('msch');
+
+    const preview = (await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/preview` })).json();
+    const rgb = unzlibSync(fromBase64(preview.data));
+    expect(rgb.length).toBe(preview.width * preview.height * 3 * preview.delays.length);
+  });
+
+  it('converts a still PNG', async () => {
+    const png = await sharp({ create: { width: 30, height: 20, channels: 4, background: { r: 200, g: 50, b: 50, alpha: 1 } } })
+      .png()
+      .toBuffer();
+    const up = await upload(png, 'still.png');
+    expect(up.json().info.kind).toBe('still');
+    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8 });
+    expect(status.status).toBe('done');
+    expect(status.stats.frames).toBe(1);
+  });
+
+  it('samples videos with ffmpeg at the requested fps', async () => {
+    const mp4 = path.join(tmp, 'clip.mp4');
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x48:rate=10', '-t', '2', '-pix_fmt', 'yuv420p', mp4]);
+    const up = await upload(readFileSync(mp4), 'clip.mp4');
+    expect(up.statusCode, up.body).toBe(201);
+    expect(up.json().info).toMatchObject({ kind: 'video', width: 64, height: 48 });
+    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8, fps: 4, maxFrames: 5, colors: 8, processor: 'hyper-processor' });
+    expect(status.error).toBeNull();
+    expect(status.stats.sourceFrames).toBe(5);
+  });
+
+  it('rejects bad input with helpful errors', async () => {
+    const garbage = await upload(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), 'x.bin');
+    expect(garbage.statusCode).toBe(415);
+
+    const up = await upload(makeGif(16, 16, 2), 'a.gif');
+    const bad = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      payload: { uploadId: up.json().uploadId, options: { gameVersion: 'v7', displayType: 'tile-logic-display' } },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toMatch(/v8/);
+
+    const invalid = await ctx.app.inject({ method: 'POST', url: '/api/jobs', payload: { uploadId: up.json().uploadId, options: { colors: 9999 } } });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error).toMatch(/colors/);
+
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/jobs/nope' })).statusCode).toBe(404);
+  });
+
+  it('allows the mod (no Origin) and the configured site, but not other origins', async () => {
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+    const ok = await ctx.app.inject({ method: 'GET', url: '/api/health', headers: { origin: 'https://giftologic.example' } });
+    expect(ok.headers['access-control-allow-origin']).toBe('https://giftologic.example');
+    const blocked = await ctx.app.inject({ method: 'GET', url: '/api/health', headers: { origin: 'https://evil.example' } });
+    expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});

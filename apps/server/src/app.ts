@@ -1,0 +1,122 @@
+import Fastify from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import { defaultOptions } from '@giftologic/core';
+import type { ServerConfig } from './config.js';
+import { HttpError, JobManager } from './jobs.js';
+import type { Job } from './jobs.js';
+
+export const VERSION = '1.0.0';
+
+export interface AppContext {
+  app: FastifyInstance;
+  jobs: JobManager;
+}
+
+function jobView(job: Job, jobs: JobManager) {
+  return {
+    id: job.id,
+    status: job.status,
+    stage: job.stage,
+    progress: Math.round(job.progress * 1000) / 1000,
+    queuePosition: job.status === 'queued' ? jobs.queuePosition(job) : 0,
+    error: job.error,
+    stats: job.result?.stats ?? null,
+    warnings: job.result?.warnings ?? [],
+  };
+}
+
+export async function buildApp(config: ServerConfig, ffmpegPath: string): Promise<AppContext> {
+  const app = Fastify({ logger: process.env.NODE_ENV !== 'test', bodyLimit: 1024 * 1024 });
+  const jobs = new JobManager(config, ffmpegPath);
+  app.addHook('onClose', async () => jobs.close());
+
+  await app.register(cors, {
+    // The mod sends no Origin header; browsers must come from an allowed origin.
+    origin: (origin, cb) => {
+      if (!origin || config.allowedOrigins.includes('*') || config.allowedOrigins.includes(origin)) cb(null, true);
+      else cb(new Error('Origin not allowed'), false);
+    },
+    methods: ['GET', 'POST'],
+  });
+  await app.register(rateLimit, { max: config.rateLimitPerMinute, timeWindow: '1 minute' });
+
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: config.maxUploadBytes }, (_req, body, done) =>
+    done(null, body),
+  );
+
+  app.setErrorHandler((error: Error & { statusCode?: number }, _req, reply) => {
+    const status = error instanceof HttpError ? error.statusCode : (error.statusCode ?? 500);
+    if (status >= 500) app.log.error(error);
+    const message =
+      status === 413 ? `File too large (max ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB).` : status >= 500 && !(error instanceof HttpError) ? 'Internal server error' : error.message;
+    void reply.status(status).send({ error: message });
+  });
+
+  app.get('/api/health', async () => ({ ok: true, version: VERSION, queue: jobs.queueLength }));
+
+  app.get('/api/limits', async () => ({
+    maxUploadMb: Math.round(config.maxUploadBytes / 1024 / 1024),
+    maxTotalPixels: config.maxTotalPixels,
+    ttlMinutes: Math.round(config.ttlMs / 60_000),
+    defaults: defaultOptions,
+  }));
+
+  app.post(
+    '/api/uploads',
+    { config: { rateLimit: { max: config.uploadsPerMinute, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'Send the file as the raw request body (Content-Type: application/octet-stream).');
+      const header = req.headers['x-filename'];
+      const filename = decodeURIComponent(String(Array.isArray(header) ? header[0] : (header ?? 'upload'))).slice(0, 200);
+      const upload = await jobs.addUpload(body, filename);
+      return reply.status(201).send({
+        uploadId: upload.id,
+        filename: upload.filename,
+        size: upload.size,
+        info: upload.info,
+        expiresAt: upload.createdAt + config.ttlMs,
+      });
+    },
+  );
+
+  app.post('/api/jobs', async (req, reply) => {
+    const body = (req.body ?? {}) as { uploadId?: unknown; options?: unknown };
+    if (typeof body.uploadId !== 'string') throw new HttpError(400, 'uploadId is required.');
+    const job = jobs.createJob(body.uploadId, body.options ?? {});
+    return reply.status(202).send(jobView(job, jobs));
+  });
+
+  const getJob = (id: string): Job => {
+    const job = jobs.jobs.get(id);
+    if (!job) throw new HttpError(404, 'Job not found or expired.');
+    return job;
+  };
+
+  const getResult = (id: string) => {
+    const job = getJob(id);
+    if (job.status === 'error') throw new HttpError(422, job.error ?? 'Conversion failed.');
+    if (!job.result) throw new HttpError(409, 'The job is not finished yet.');
+    return { job, result: job.result };
+  };
+
+  app.get<{ Params: { id: string } }>('/api/jobs/:id', { config: { rateLimit: false } }, async (req) => jobView(getJob(req.params.id), jobs));
+
+  app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/jobs/:id/result', async (req, reply) => {
+    const { job, result } = getResult(req.params.id);
+    if (req.query.format === 'msch') {
+      const name = job.options.name.replace(/[^\w.-]+/g, '_') || 'schematic';
+      return reply
+        .header('Content-Type', 'application/octet-stream')
+        .header('Content-Disposition', `attachment; filename="${name}.msch"`)
+        .send(Buffer.from(result.schematic));
+    }
+    return { name: job.options.name, base64: result.base64, stats: result.stats, warnings: result.warnings };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/jobs/:id/preview', async (req) => getResult(req.params.id).result.preview);
+
+  return { app, jobs };
+}

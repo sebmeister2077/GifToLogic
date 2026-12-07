@@ -1,0 +1,6 @@
+# Documentation
+
+| Document | Contents |
+| --- | --- |
+| [implementation-plan.md](./implementation-plan.md) | Architecture, the core pipeline, server/mod/web design, testing, changes made during implementation, and open items. |
+| [research.md](./research.md) | Mindustry engine limits verified in the v146/v8 source, throughput math, prior art (pictologic, video-to-logic, Bad Apple, …) and the design options that were considered. |

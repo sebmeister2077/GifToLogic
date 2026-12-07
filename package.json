@@ -1,10 +1,21 @@
 {
-	"dependencies": {
-		"@img/sharp-win32-x64": "^0.33.3",
-		"fs": "^0.0.1-security",
-		"gif-frames": "^1.0.1",
-		"gifuct-js": "^2.1.2",
-		"sharp": "^0.33.3"
-	},
-	"type": "module"
+  "name": "giftologic",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w packages/core && npm run build -w apps/server && npm run build -w apps/web",
+    "build:core": "npm run build -w packages/core",
+    "build:server": "npm run build -w packages/core && npm run build -w apps/server",
+    "build:web": "npm run build -w packages/core && npm run build -w apps/web",
+    "test": "npm run build:core && npm test -w packages/core && npm test -w apps/server",
+    "typecheck": "npm run build:core && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "package:mod": "node mod/package.mjs"
+  }
 }
