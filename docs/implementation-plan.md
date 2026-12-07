@@ -152,10 +152,10 @@ docs/           documentation (this file, research)
   - no `ui_lib` dependency.
 - Buttons are added to the main menu (`ui.menufrag.addButton`) and the schematics dialog.
 - **Dialog:**
-  - server URL (stored in `Core.settings`);
   - file chooser;
-  - options as toggle buttons, sliders and checkboxes, stored in `Core.settings`;
-  - the version is auto-detected from `Version.build`.
+  - Quick start presets (mirroring `apps/web/src/presets.ts`), basic options with a short hint under each, and a collapsed *advanced* section that also holds the server URL; all stored in `Core.settings`;
+  - the game version is auto-detected from `Version.build` (no selector);
+  - Frame-rate controls follow the selected file type: videos and `.zip` sequences always use FPS.
 - **Flow:** health check → upload → job → poll every 1 s → result → `Schematics.readBase64` → add → `useSchematic` when in a game. Errors appear in the status label.
 - **v7/v8 difference:** Arc's `HttpRequest.content` takes `(stream, length)` on v146 and `(stream)` on v8. The mod tries both.
 - **Packaging:** `npm run package:mod` creates `mod/build/GifToLogic.zip`; `-- --install` also copies it into the Mindustry mods folder.

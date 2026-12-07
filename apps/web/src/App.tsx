@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConvertOptions } from '@giftologic/core';
-import { defaultOptions, convertOptionsSchema } from '@giftologic/core';
+import { defaultOptions as coreDefaults, convertOptionsSchema } from '@giftologic/core';
 import * as api from './api';
 import type { JobResult, JobStatus, PreviewData, UploadResponse } from './api';
 import { OptionsForm } from './components/OptionsForm';
 import { Preview } from './components/Preview';
 
 const STORAGE_KEY = 'giftologic-options';
+// Most players are on v8; the API default stays v7 for older clients.
+const defaultOptions: ConvertOptions = { ...coreDefaults, gameVersion: 'v8' };
 const ACCEPT = 'image/gif,image/png,image/apng,image/webp,image/jpeg,video/mp4,video/webm,video/quicktime,video/x-matroska,.zip';
 
 function loadOptions(): ConvertOptions {

@@ -50,3 +50,52 @@ export function selectFrames(sourceDelays: (number | undefined)[], options: Conv
 function roundDelay(ms: number): number {
   return Math.max(1, Math.round(ms * 1000) / 1000);
 }
+
+/** Number of frames frameStart/frameEnd/frameStep would pick from `count` source frames, ignoring maxFrames. */
+export function countSelectableFrames(count: number, options: ConvertOptions): number {
+  if (count <= 0) return 0;
+  const start = Math.min(options.frameStart, count - 1);
+  const end = Math.min(options.frameEnd ?? count, count);
+  return Math.max(1, Math.ceil((end - start) / options.frameStep));
+}
+
+export interface FrameSource {
+  kind: 'animated' | 'still' | 'video' | 'sequence';
+  frames: number | null;
+  durationMs: number | null;
+}
+
+export interface FrameSummary {
+  /** Frames the trim/step settings select (video: after sampling at `fps`); null if unknown. */
+  available: number | null;
+  /** Frames that will actually be converted (before the server's memory cap). */
+  used: number | null;
+  /** True when maxFrames cuts the animation short. */
+  truncated: boolean;
+  /** Approximate length of one loop; null for stills or unknown durations. */
+  loopMs: number | null;
+}
+
+/** Predicts which part of an upload will be converted, mirroring the server's decoding rules. */
+export function summarizeFrames(source: FrameSource, options: ConvertOptions): FrameSummary {
+  if (source.kind === 'still') return { available: 1, used: 1, truncated: false, loopMs: null };
+  let available: number | null = null;
+  if (source.kind === 'video') {
+    if (source.durationMs !== null) {
+      const remainingMs = Math.max(0, source.durationMs - options.videoStart * 1000);
+      const clipMs = options.videoDuration === null ? remainingMs : Math.min(remainingMs, options.videoDuration * 1000);
+      const sampled = Math.ceil((clipMs / 1000) * options.fps);
+      available = sampled > options.frameStart ? Math.ceil((sampled - options.frameStart) / options.frameStep) : 0;
+    }
+  } else if (source.frames !== null) {
+    available = countSelectableFrames(source.frames, options);
+  }
+  if (available === null) return { available: null, used: null, truncated: false, loopMs: null };
+  const used = Math.min(available, options.maxFrames);
+  const fixedTiming = source.kind !== 'animated' || options.timing === 'fixed';
+  let loopMs: number | null;
+  if (fixedTiming) loopMs = (used * 1000) / options.fps / options.speed;
+  else if (source.durationMs !== null && source.frames) loopMs = (used * options.frameStep * source.durationMs) / source.frames / options.speed;
+  else loopMs = null;
+  return { available, used, truncated: available > options.maxFrames, loopMs };
+}

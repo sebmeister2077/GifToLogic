@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import type { ResizeOptions } from 'sharp';
 import { unzipSync } from 'fflate';
 import type { ConvertOptions, FrameSet, RgbaFrame } from '@giftologic/core';
-import { selectFrames } from '@giftologic/core';
+import { selectFrames, summarizeFrames } from '@giftologic/core';
 
 export type SourceKind = 'animated' | 'still' | 'video' | 'sequence';
 
@@ -145,7 +145,13 @@ export async function decodeSource(
 ): Promise<DecodeResult> {
   const warnings: string[] = [];
   const cap = frameCap(options, target);
+  const summary = summarizeFrames(info, options);
   if (cap < options.maxFrames) warnings.push(`Limited to ${cap} frames at this resolution to stay within server memory.`);
+  else if (summary.truncated) {
+    warnings.push(
+      `Only the first ${options.maxFrames} of ${summary.available} frames were used. Raise "Max frames" or keep every 2nd/3rd frame to include the whole animation.`,
+    );
+  }
   const capped: ConvertOptions = { ...options, maxFrames: cap };
   let frames: RgbaFrame[];
   if (info.kind === 'animated' || info.kind === 'still') frames = await decodeWithSharp(file, capped, target, onProgress);

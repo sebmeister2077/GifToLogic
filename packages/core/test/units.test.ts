@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeRegion, flattenFrame, quantize, selectFrames, parseOptions, encodeRomString } from '../src/index.js';
+import { encodeRegion, flattenFrame, quantize, selectFrames, summarizeFrames, parseOptions, encodeRomString } from '../src/index.js';
 import type { FrameCommands } from '../src/index.js';
 import { animation, gradient, rng } from './fixtures.js';
 
@@ -20,6 +20,25 @@ describe('selectFrames', () => {
       { index: 2, delayMs: 50 },
       { index: 3, delayMs: 50 },
     ]);
+  });
+});
+
+describe('summarizeFrames', () => {
+  it('matches selectFrames and flags animations cut short by maxFrames', () => {
+    const options = parseOptions({ frameStart: 2, frameEnd: 50, frameStep: 3, maxFrames: 10 });
+    const summary = summarizeFrames({ kind: 'animated', frames: 60, durationMs: 6000 }, options);
+    const all = selectFrames(new Array(60).fill(100), { ...options, maxFrames: 1000 });
+    expect(summary).toEqual({ available: all.length, used: 10, truncated: true, loopMs: 3000 });
+  });
+
+  it('counts sampled video frames within the chosen clip', () => {
+    const options = parseOptions({ videoStart: 1, videoDuration: 2, fps: 5, speed: 2, maxFrames: 100 });
+    expect(summarizeFrames({ kind: 'video', frames: null, durationMs: 10_000 }, options)).toEqual({
+      available: 10,
+      used: 10,
+      truncated: false,
+      loopMs: 1000,
+    });
   });
 });
 

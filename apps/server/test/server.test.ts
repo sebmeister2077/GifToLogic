@@ -91,6 +91,13 @@ describe('server', () => {
     expect(rgb.length).toBe(preview.width * preview.height * 3 * preview.delays.length);
   });
 
+  it('warns when Max frames cuts the animation short', async () => {
+    const up = await upload(makeGif(40, 40, 6), 'long.gif');
+    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8, maxFrames: 4 });
+    expect(status.stats.sourceFrames).toBe(4);
+    expect(status.warnings.some((w: string) => w.startsWith('Only the first 4 of 6 frames'))).toBe(true);
+  });
+
   it('converts a still PNG', async () => {
     const png = await sharp({ create: { width: 30, height: 20, channels: 4, background: { r: 200, g: 50, b: 50, alpha: 1 } } })
       .png()

@@ -58,14 +58,14 @@ Rough guide: at 10 fps a **micro** processor can draw about 10 rectangles per fr
 
 ### Web
 
-Open the deployed site, drop a file, adjust the settings, then click **Convert**. Use **Copy schematic**, then in Mindustry go to *Schematics → Import schematic → Import from clipboard*.
+Open the deployed site and drop a file. Pick a **Quick start** preset, adjust the basic settings (advanced ones are collapsed; see the [settings guide](docs/settings.md)), then click **Convert**. Use **Copy schematic**, then in Mindustry go to *Schematics → Import schematic → Import from clipboard*.
 
 ### Mod
 
 1. Download `GifToLogic.zip` from the releases, or build it yourself with `npm run package:mod` (add `-- --install` to copy it into your Mindustry mods folder).
 2. In Mindustry, go to *Mods → Import mod* and pick the zip.
-3. Click **GifToLogic** in the main menu or in the schematics dialog, select a file, then click **Convert**. In a game, the schematic is ready to place right away; it is also saved to your schematics.
-4. The server URL can be changed at the top of the dialog (default: `https://giftologic.onrender.com`).
+3. Click **GifToLogic** in the main menu or in the schematics dialog, select a file, pick a preset, then click **Convert**. In a game, the schematic is ready to place right away; it is also saved to your schematics. The game version is detected automatically.
+4. The server URL can be changed under **Show advanced settings** (default: `https://giftologic.onrender.com`).
 
 The mod is client-side only (`"hidden": true`), so it works on any server.
 

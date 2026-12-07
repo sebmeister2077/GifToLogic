@@ -97,6 +97,46 @@ progress {
   accent-color: var(--accent);
 }
 
+.options-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.presets p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.presets button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.advanced > summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-bottom: 0.75rem;
+}
+
+.frame-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.frame-summary .warning {
+  color: var(--accent);
+}
+
 .options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -212,7 +252,6 @@ button.primary {
 }
 
 .estimate {
-  grid-column: 1 / -1;
   border-left: 3px solid var(--accent);
   padding: 0.5rem 0.75rem;
   background: #24242c;
