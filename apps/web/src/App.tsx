@@ -14,7 +14,12 @@ const ACCEPT = 'image/gif,image/png,image/apng,image/webp,image/jpeg,video/mp4,v
 
 function loadOptions(): ConvertOptions {
   try {
-    const parsed = convertOptionsSchema.safeParse({ ...defaultOptions, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') });
+    const parsed = convertOptionsSchema.safeParse({
+      ...defaultOptions,
+      ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}'),
+      // The name belongs to one file; older versions saved it, so ignore any stored value.
+      name: defaultOptions.name,
+    });
     return parsed.success ? parsed.data : defaultOptions;
   } catch {
     return defaultOptions;
@@ -71,7 +76,7 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(options)), [options]);
+  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...options, name: undefined })), [options]);
   useEffect(() => () => void (pollRef.current && clearTimeout(pollRef.current)), []);
 
   const doUpload = useCallback(async (f: File): Promise<UploadResponse> => {
@@ -97,9 +102,7 @@ export function App() {
       return;
     }
     setFile(f);
-    if (!options.name || options.name === defaultOptions.name || options.name === file?.name.replace(/\.[^.]+$/, '')) {
-      setOptions((o) => ({ ...o, name: f.name.replace(/\.[^.]+$/, '').slice(0, 64) || defaultOptions.name }));
-    }
+    setOptions((o) => ({ ...o, name: f.name.replace(/\.[^.]+$/, '').trim().slice(0, 64) || defaultOptions.name }));
     try {
       await doUpload(f);
     } catch (e) {

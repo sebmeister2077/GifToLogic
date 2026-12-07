@@ -32,6 +32,7 @@ web (Vercel) ───┘                   └─ core ─► schematic (base64
 - **Flush budgeting.** On v8, workers check `sensor @bufferSize` before each `drawflush`, so the display queue (1024) never overflows. On v7 the batch size shrinks as more workers share a display.
 - **Real-time planning.** The planner keeps growing worker regions while each frame still fits in its time slot (`instructions/tick × 60 × delay`). With *Keep up with the frame rate* off, it only packs to the 1000-instruction limit (fewer processors, slower playback).
 - **Verification.** Every conversion is run in a tick-accurate mlog VM. The server reports *simulated accuracy* and the web preview shows exactly what the display would show.
+- **Hyper processor cooling.** Hyper processors stop without cryofluid, and blocks only pass liquid to their neighbours. Hyper workers are therefore placed in a comb below the displays. Every processor touches a 1-tile lane of liquid routers, the lanes hang from a one-way conduit trunk along the bottom edge, and one inlet router sticks out of the middle of that edge. A port of Mindustry's liquid rules ([`cooling.ts`](packages/core/src/cooling.ts)) checks that every processor stays cooled and warns if one inlet isn't enough.
 
 ### Encodings
 

@@ -76,6 +76,24 @@ describe('convert + simulate', () => {
     expectExact(result, { fast: true });
   });
 
+  it('hyper processors are fed by a cryofluid network with one inlet on the bottom edge', () => {
+    for (const gameVersion of ['v7', 'v8'] as const) {
+      const result = convertAnimation({ gameVersion, displayType: 'large-logic-display', pixelScale: 1, colors: 32, processor: 'hyper-processor' }, 8, 50);
+      expect(result.stats.processors).toBeGreaterThan(4);
+      const s = readSchematic(result.schematic);
+      const routers = new Set(s.tiles.filter((t) => t.block === 'liquid-router').map((t) => `${t.x},${t.y}`));
+      for (const p of s.tiles.filter((t) => t.block === 'hyper-processor')) {
+        const touches = [-1, 0, 1].some((d) => routers.has(`${p.x - 2},${p.y + d}`) || routers.has(`${p.x + 2},${p.y + d}`));
+        expect(touches, `processor at ${p.x},${p.y}`).toBe(true);
+      }
+      expect(s.tiles.filter((t) => t.y === 0)).toEqual([expect.objectContaining({ block: 'liquid-router' })]);
+      expect(result.stats.uncooledProcessors).toBe(0);
+      expect(result.stats.buildCost.graphite).toBeGreaterThan(0);
+      // v7 drops some batches when this many fast processors share one display (warned about separately).
+      if (gameVersion === 'v8') expectExact(result, { loops: 2 });
+    }
+  });
+
   it('rejects options that do not exist in the chosen version', () => {
     expect(() => convertAnimation({ gameVersion: 'v7', displayType: 'tile-logic-display' })).toThrow(/v8/);
     expect(() => convertAnimation({ gameVersion: 'v7', encoding: 'rom' })).toThrow(/v8/);

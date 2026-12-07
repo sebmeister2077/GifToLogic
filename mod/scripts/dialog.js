@@ -270,7 +270,10 @@ function buildOptions(table) {
 		["hyper-processor", "Hyper"],
 		["world-processor", "World"],
 	], rebuild);
-	hint(table, "Faster processors cost more each, but far fewer are needed. Hyper needs cryofluid.");
+	hint(table, "Faster processors cost more each, but far fewer are needed.");
+	if (o.processor == "hyper-processor") {
+		hint(table, "[accent]Hyper processors stop without cryofluid (4.8/s each). They are placed below the display with liquid routers between them; connect your supply to the router sticking out of the bottom edge.");
+	}
 	if (o.processor == "world-processor") {
 		slider(table, "World speed", "worldIpt", 10, isV8 ? 1000 : 500, 10, (v) => v + " instr/tick");
 		hint(table, isV8

@@ -7,6 +7,7 @@ export * from './encode.js';
 export * from './mlog.js';
 export * from './planner.js';
 export * from './layout.js';
+export * from './cooling.js';
 export * from './msch.js';
 export * from './vm.js';
 export * from './convert.js';

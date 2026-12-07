@@ -1,7 +1,9 @@
 import type { DisplayGeometry } from './geometry.js';
 import { DISPLAYS, MAX_SCHEMATIC_SIZE, PROCESSORS, TILE_SIZE } from './limits.js';
-import type { DisplayType, ProcessorType } from './limits.js';
+import type { DisplayType, GameVersion, ProcessorType } from './limits.js';
 import type { LogicLink, SchematicTile } from './msch.js';
+import { buildCoolant, hyperSlots, MAX_COOLED_ROWS } from './cooling.js';
+import type { CoolantLayout, CoolantTile } from './cooling.js';
 
 export interface LayoutDisplay {
   block: DisplayType;
@@ -57,7 +59,12 @@ export function layoutDisplays(geometry: DisplayGeometry, displayType: DisplayTy
  * Places worker processors as close as possible to their display while staying in link range.
  * `workerCells[i]` is the display cell each worker draws to.
  */
-export function layoutWorkers(displays: LayoutDisplay[], workerCells: number[], processor: ProcessorType): WorkerPlacement[] {
+export function layoutWorkers(
+  displays: LayoutDisplay[],
+  workerCells: number[],
+  processor: ProcessorType,
+  version: GameVersion = 'v8',
+): { workers: WorkerPlacement[]; coolant: CoolantLayout | null } {
   const spec = PROCESSORS[processor];
   const size = spec.size;
   const off = footprintOffset(size);
@@ -80,26 +87,29 @@ export function layoutWorkers(displays: LayoutDisplay[], workerCells: number[], 
   const maxX = Math.max(...displays.map((d) => d.x + footprintOffset(d.size) + d.size - 1));
   const maxY = Math.max(...displays.map((d) => d.y + footprintOffset(d.size) + d.size - 1));
 
-  if (spec.privileged) return layoutWorldProcessors(displays, workerCells, minX, minY, maxX, fits, occupy);
+  if (spec.privileged) return { workers: layoutWorldProcessors(displays, workerCells, minX, minY, maxX, fits, occupy), coolant: null };
 
+  const cooled = processor === 'hyper-processor';
+  const laneX = Math.round((minX + maxX) / 2);
   const reach = Math.ceil(spec.range / TILE_SIZE) + size + 1;
+  const positions: { x: number; y: number }[] = [];
+  if (cooled) positions.push(...hyperSlots(laneX, minY, MAX_COOLED_ROWS[version], Math.ceil(reach / 7) + 1));
+  else for (let y = minY - reach; y <= maxY + reach; y++) for (let x = minX - reach; x <= maxX + reach; x++) positions.push({ x, y });
   const cells = [...new Set(workerCells)];
   const candidates = new Map<number, { x: number; y: number; dist: number; link: LogicLink }[]>();
   for (const cellIndex of cells) {
     const targets = displays.filter((d) => d.cellIndex === cellIndex);
     const list: { x: number; y: number; dist: number; link: LogicLink }[] = [];
-    for (let y = minY - reach; y <= maxY + reach; y++) {
-      for (let x = minX - reach; x <= maxX + reach; x++) {
-        const cx = center(x, size);
-        const cy = center(y, size);
-        let best: { dist: number; target: LayoutDisplay } | null = null;
-        for (const t of targets) {
-          const dist = Math.hypot(center(t.x, t.size) - cx, center(t.y, t.size) - cy);
-          // LogicBlock.validLink: within(range + other.block.size * tilesize / 2)
-          if (dist * TILE_SIZE <= spec.range + (t.size * TILE_SIZE) / 2 && (!best || dist < best.dist)) best = { dist, target: t };
-        }
-        if (best) list.push({ x, y, dist: best.dist, link: { name: 'display1', x: best.target.x - x, y: best.target.y - y } });
+    for (const { x, y } of positions) {
+      const cx = center(x, size);
+      const cy = center(y, size);
+      let best: { dist: number; target: LayoutDisplay } | null = null;
+      for (const t of targets) {
+        const dist = Math.hypot(center(t.x, t.size) - cx, center(t.y, t.size) - cy);
+        // LogicBlock.validLink: within(range + other.block.size * tilesize / 2)
+        if (dist * TILE_SIZE <= spec.range + (t.size * TILE_SIZE) / 2 && (!best || dist < best.dist)) best = { dist, target: t };
       }
+      if (best) list.push({ x, y, dist: best.dist, link: { name: 'display1', x: best.target.x - x, y: best.target.y - y } });
     }
     list.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x);
     candidates.set(cellIndex, list);
@@ -124,7 +134,9 @@ export function layoutWorkers(displays: LayoutDisplay[], workerCells: number[], 
       if (cursor >= list.length) {
         throw new Error(
           `Not enough room within link range for ${workerCells.filter((c) => c === cellIndex).length} processors around display ${cellIndex + 1}. ` +
-            'Use a larger processor type, fewer displays, fewer frames/colours, or a lower resolution.',
+            (cooled
+              ? 'Hyper processors are kept in a cooled block below the displays; use fewer displays, frames or colours, or a lower resolution.'
+              : 'Use a larger processor type, fewer displays, fewer frames/colours, or a lower resolution.'),
         );
       }
       const c = list[cursor];
@@ -134,7 +146,7 @@ export function layoutWorkers(displays: LayoutDisplay[], workerCells: number[], 
       remaining--;
     }
   }
-  return placements;
+  return { workers: placements, coolant: cooled ? buildCoolant(placements, laneX) : null };
 }
 
 /** World processors have unlimited range: pack them in rows under the displays. */
@@ -163,11 +175,13 @@ export function buildTiles(
   displays: LayoutDisplay[],
   workers: (WorkerPlacement & { config: Uint8Array })[],
   processor: ProcessorType,
+  coolant: CoolantTile[] = [],
 ): { tiles: SchematicTile[]; width: number; height: number } {
   const psize = PROCESSORS[processor].size;
   const boxes = [
     ...displays.map((d) => ({ x: d.x + footprintOffset(d.size), y: d.y + footprintOffset(d.size), size: d.size })),
     ...workers.map((w) => ({ x: w.x + footprintOffset(psize), y: w.y + footprintOffset(psize), size: psize })),
+    ...coolant.map((c) => ({ x: c.x, y: c.y, size: 1 })),
   ];
   const minX = Math.min(...boxes.map((b) => b.x));
   const minY = Math.min(...boxes.map((b) => b.y));
@@ -179,6 +193,7 @@ export function buildTiles(
   const tiles: SchematicTile[] = [
     ...displays.map((d) => ({ block: d.block, x: d.x - minX, y: d.y - minY, config: null, rotation: 0 })),
     ...workers.map((w) => ({ block: processor, x: w.x - minX, y: w.y - minY, config: w.config, rotation: 0 })),
+    ...coolant.map((c) => ({ block: c.block, x: c.x - minX, y: c.y - minY, config: null, rotation: c.rotation })),
   ];
   return { tiles, width, height };
 }

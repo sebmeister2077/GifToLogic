@@ -1,5 +1,5 @@
 import type { ConvertOptions } from '@giftologic/core';
-import { estimate, summarizeFrames, worldProcessorNote } from '@giftologic/core';
+import { estimate, HYPER_COOLING_NOTE, summarizeFrames, worldProcessorNote } from '@giftologic/core';
 import type { SourceInfo } from '../api';
 import { PRESETS } from '../presets';
 import { Field, NumberField, Range, Select, Toggle } from './Fields';
@@ -58,7 +58,7 @@ export function OptionsForm({ options: o, source, onChange }: Props) {
             ]}
             hint="Pick the version you play. v8 adds tile displays and smoother drawing."
           />
-          <Field label="Schematic name" hint="Shown in your in-game schematics list.">
+          <Field label="Schematic name" hint="Taken from the file name; edit it before converting to change it.">
             <input value={o.name} maxLength={64} onChange={(e) => set('name', e.target.value)} />
           </Field>
         </fieldset>
@@ -180,6 +180,7 @@ export function OptionsForm({ options: o, source, onChange }: Props) {
             hint="Faster processors cost more each, but far fewer are needed."
           />
           {o.processor === 'world-processor' && <p className="field-warning">⚠ {worldProcessorNote(o.gameVersion)}</p>}
+          {o.processor === 'hyper-processor' && <p className="field-hint">{HYPER_COOLING_NOTE}</p>}
           {o.processor === 'world-processor' && (
             <NumberField
               label="World processor speed (instructions/tick)"
