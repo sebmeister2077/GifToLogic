@@ -1,6 +1,6 @@
 // HTTP client for the GifToLogic server. Callbacks run on Http's worker thread; callers must post UI work to the main thread.
 
-const DEFAULT_SERVER = "https://giftologic-server.onrender.com";
+const DEFAULT_SERVER = "https://giftologic.onrender.com";
 const TIMEOUT_MS = 180000;
 
 function serverUrl() {
@@ -19,16 +19,21 @@ function errorText(e) {
 		}
 	} catch (ignored) {}
 	const msg = e.getMessage ? e.getMessage() : String(e);
-	if (/ConnectException|UnknownHost|timed out/i.test(String(e)) || /Connection refused|timed out/i.test(String(msg))) {
-		return "Could not reach the server at " + serverUrl() + ". It may be waking up; try again in a minute.";
+	if (
+		/ConnectException|UnknownHost|timed out/i.test(String(e)) ||
+		/Connection refused|timed out/i.test(String(msg))
+	) {
+		return (
+			"Could not reach the server at " + serverUrl() + ". It may be waking up; try again in a minute."
+		);
 	}
 	return String(msg);
 }
 
 function handle(req, onDone, onError) {
 	req.timeout(TIMEOUT_MS)
-		.error(e => onError(errorText(e)))
-		.submit(res => {
+		.error((e) => onError(errorText(e)))
+		.submit((res) => {
 			let parsed;
 			try {
 				parsed = JSON.parse(String(res.getResultAsString()));
@@ -45,7 +50,13 @@ function getJson(path, onDone, onError) {
 }
 
 function postJson(path, body, onDone, onError) {
-	handle(Http.post(serverUrl() + path).header("Content-Type", "application/json").content(JSON.stringify(body)), onDone, onError);
+	handle(
+		Http.post(serverUrl() + path)
+			.header("Content-Type", "application/json")
+			.content(JSON.stringify(body)),
+		onDone,
+		onError
+	);
 }
 
 /** Uploads a file (Fi) as the raw request body. */
@@ -70,7 +81,8 @@ module.exports = {
 	setServerUrl: setServerUrl,
 	health: (onDone, onError) => getJson("/api/health", onDone, onError),
 	upload: upload,
-	createJob: (uploadId, options, onDone, onError) => postJson("/api/jobs", { uploadId: uploadId, options: options }, onDone, onError),
+	createJob: (uploadId, options, onDone, onError) =>
+		postJson("/api/jobs", { uploadId: uploadId, options: options }, onDone, onError),
 	job: (id, onDone, onError) => getJson("/api/jobs/" + id, onDone, onError),
 	result: (id, onDone, onError) => getJson("/api/jobs/" + id + "/result", onDone, onError),
 };

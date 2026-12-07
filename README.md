@@ -65,7 +65,7 @@ Open the deployed site, drop a file, adjust the settings, then click **Convert**
 1. Download `GifToLogic.zip` from the releases, or build it yourself with `npm run package:mod` (add `-- --install` to copy it into your Mindustry mods folder).
 2. In Mindustry, go to *Mods → Import mod* and pick the zip.
 3. Click **GifToLogic** in the main menu or in the schematics dialog, select a file, then click **Convert**. In a game, the schematic is ready to place right away; it is also saved to your schematics.
-4. The server URL can be changed at the top of the dialog (default: `https://giftologic-server.onrender.com`).
+4. The server URL can be changed at the top of the dialog (default: `https://giftologic.onrender.com`).
 
 The mod is client-side only (`"hidden": true`), so it works on any server.
 
