@@ -29,8 +29,9 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'quality',
-    label: 'Best quality (sandbox)',
-    description: 'Full resolution with world processors. Only works in the editor, sandbox or with world processors enabled.',
+    label: 'Best quality (map editor)',
+    description:
+      'Full resolution with world processors. These can only be placed in the map editor, or on v8 with the "Allow Editing World Processors" rule; sandbox alone is not enough.',
     options: { processor: 'world-processor', worldIpt: 500, pixelScale: 1, colors: 64, dither: 'none', deltaThreshold: 0, keyframeInterval: 30, realtime: true },
   },
 ];

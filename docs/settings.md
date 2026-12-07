@@ -9,7 +9,7 @@ The web app and the mod show the same settings. Start with a **Quick start** pre
 | Pixel art | Sprites, pixel-art GIFs | Sharp scaling, 2× pixels, 16 colours, exact redraws |
 | Video / meme clip | Videos, busy GIFs | Smooth scaling, 4× pixels, 12 colours, ignores small changes, full redraw every 30 frames |
 | Cheapest build | Survival on a budget | Micro processors, 4× pixels, 8 colours, doesn't try to keep up with the frame rate |
-| Best quality (sandbox) | Editor/sandbox maps | World processors, full resolution, 64 colours |
+| Best quality (map editor) | Maps you build in the map editor | World processors, full resolution, 64 colours |
 
 Presets leave the display size, frame range and game version alone.
 
@@ -24,7 +24,7 @@ Presets leave the display size, frame range and game version alone.
 | Max frames | Frames after this are **cut off**. The frame summary and the result warn when this happens. | More frames → more processors |
 | Speed | 2 = twice as fast | Faster playback needs more processors to keep up |
 | Video start / length / frames per second | Which part of the video, and how smooth | Fewer frames per second → cheaper |
-| Processor | — | Faster processors cost more each but far fewer are needed. Hyper needs cryofluid; World only works in the editor/sandbox. |
+| Processor | — | Faster processors cost more each but far fewer are needed. Hyper needs cryofluid. World processors can only be placed in the map editor, or on v8 in a game with the *Allow Editing World Processors* rule (Custom game → Rules → Resources & Building). Sandbox alone is not enough: only the displays get built. |
 | Keep up with the frame rate | Off = playback may be slower than the original | Off = fewest processors |
 
 ## Advanced settings

@@ -75,6 +75,13 @@ export interface BuildArtifacts {
   expected: Uint32Array[];
 }
 
+/** Where world processors can be placed; anywhere else only the displays of the schematic get built. */
+export function worldProcessorNote(version: 'v7' | 'v8'): string {
+  return version === 'v8'
+    ? 'World processors can only be placed in the map editor, or in a game with the "Allow Editing World Processors" rule on (Custom game → Rules → Resources & Building). Sandbox alone is not enough: only the displays would be built.'
+    : 'World processors can only be placed in the map editor (v7). In any other game, sandbox included, only the displays would be built.';
+}
+
 export function validateOptions(options: ConvertOptions): string[] {
   const errors: string[] = [];
   if (!DISPLAYS[options.displayType].versions.includes(options.gameVersion)) {
@@ -199,6 +206,7 @@ export function convert(frameSet: FrameSet, optionsInput: unknown, onProgress?: 
   if (width > COPYABLE_SCHEMATIC_SIZE || height > COPYABLE_SCHEMATIC_SIZE) {
     warnings.push(`The schematic is ${width}x${height}; it can be pasted, but in-game copy is limited to ${COPYABLE_SCHEMATIC_SIZE}x${COPYABLE_SCHEMATIC_SIZE}.`);
   }
+  if (world) warnings.push(worldProcessorNote(options.gameVersion));
   const overBudget = workers.filter((w) => w.overBudget).length;
   if (overBudget > 0) warnings.push(`${overBudget} processors cannot keep up with the frame rate even with the smallest region; playback will lag.`);
 

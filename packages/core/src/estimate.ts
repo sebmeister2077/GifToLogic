@@ -32,7 +32,6 @@ export function estimate(input: unknown): StaticEstimate {
   const delay = options.timing === 'fixed' ? 1000 / options.fps / options.speed : null;
   const romFactor = options.encoding === 'rom' ? 13 : 1;
 
-  if (spec.privileged) notes.push('World processors can only be placed in the editor/sandbox (or with world-processor editing enabled).');
   if (options.processor === 'hyper-processor') notes.push('Hyper processors need cryofluid to run.');
   if (options.displayType === 'tile-logic-display') notes.push('Tile logic displays merge automatically when placed next to each other (v8).');
   if (options.gameVersion === 'v7' && options.displayType !== 'tile-logic-display' && options.displayColumns * options.displayRows > 1) {

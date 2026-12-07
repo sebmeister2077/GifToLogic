@@ -48,8 +48,8 @@ const PRESETS = [
 		options: { processor: "micro-processor", pixelScale: 4, colors: 8, dither: "none", deltaThreshold: 32, keyframeInterval: 0, realtime: false },
 	},
 	{
-		label: "Best (sandbox)",
-		description: "Full resolution with world processors. Only works in the editor, sandbox or with world processors enabled.",
+		label: "Best (map editor)",
+		description: "Full resolution with world processors. These can only be placed in the map editor, or on v8 with the \"Allow Editing World Processors\" rule; sandbox alone is not enough.",
 		options: { processor: "world-processor", worldIpt: 500, pixelScale: 1, colors: 64, dither: "none", deltaThreshold: 0, keyframeInterval: 30, realtime: true },
 	},
 ];
@@ -270,8 +270,13 @@ function buildOptions(table) {
 		["hyper-processor", "Hyper"],
 		["world-processor", "World"],
 	], rebuild);
-	hint(table, "Faster processors cost more each, but far fewer are needed. Hyper needs cryofluid; World only works in the editor/sandbox.");
-	if (o.processor == "world-processor") slider(table, "World speed", "worldIpt", 10, isV8 ? 1000 : 500, 10, (v) => v + " instr/tick");
+	hint(table, "Faster processors cost more each, but far fewer are needed. Hyper needs cryofluid.");
+	if (o.processor == "world-processor") {
+		slider(table, "World speed", "worldIpt", 10, isV8 ? 1000 : 500, 10, (v) => v + " instr/tick");
+		hint(table, isV8
+			? "[scarlet]World processors can only be placed in the map editor, or with the \"Allow Editing World Processors\" rule (Custom game > Rules). Sandbox alone is not enough."
+			: "[scarlet]World processors can only be placed in the map editor.");
+	}
 	check(table, "Keep up with the frame rate", "realtime", true, false);
 	hint(table, "Adds processors until every frame is drawn on time. Off = fewest processors, but playback may be slower.");
 

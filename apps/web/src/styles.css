@@ -146,8 +146,14 @@ progress {
   font-size: 0.85rem;
 }
 
-.frame-summary .warning {
+.frame-summary .warning,
+.field-warning {
   color: var(--accent);
+}
+
+.field-warning {
+  margin: 0;
+  font-size: 0.85rem;
 }
 
 .options {

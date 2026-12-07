@@ -1,5 +1,5 @@
 import type { ConvertOptions } from '@giftologic/core';
-import { estimate, summarizeFrames } from '@giftologic/core';
+import { estimate, summarizeFrames, worldProcessorNote } from '@giftologic/core';
 import type { SourceInfo } from '../api';
 import { PRESETS } from '../presets';
 import { Field, NumberField, Range, Select, Toggle } from './Fields';
@@ -175,10 +175,11 @@ export function OptionsForm({ options: o, source, onChange }: Props) {
               { value: 'micro-processor', label: 'Micro (120 instr/s, cheap)' },
               { value: 'logic-processor', label: 'Logic (480 instr/s)' },
               { value: 'hyper-processor', label: 'Hyper (1500 instr/s, needs cryofluid)' },
-              { value: 'world-processor', label: 'World (editor/sandbox only, very fast)' },
+              { value: 'world-processor', label: 'World (map editor only, very fast)' },
             ]}
             hint="Faster processors cost more each, but far fewer are needed."
           />
+          {o.processor === 'world-processor' && <p className="field-warning">⚠ {worldProcessorNote(o.gameVersion)}</p>}
           {o.processor === 'world-processor' && (
             <NumberField
               label="World processor speed (instructions/tick)"
