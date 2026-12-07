@@ -32,7 +32,9 @@ export interface PlanParams {
 const REALTIME_UTILIZATION = 0.85;
 
 export function generateProgram(cell: DisplayCell, encoding: RegionEncoding, params: PlanParams): WorkerProgram {
-  return params.encoding === 'rom' ? generateRom(cell, encoding, params.codegen) : generateUnrolled(cell, encoding, params.codegen);
+  if (params.encoding === 'rom') return generateRom(cell, encoding, params.codegen);
+  const stepBudget = params.realtime ? (budgetMs: number) => (params.ips * budgetMs * REALTIME_UTILIZATION) / 1000 : undefined;
+  return generateUnrolled(cell, encoding, { ...params.codegen, stepBudget });
 }
 
 export function fitsBudget(program: WorkerProgram, params: PlanParams): boolean {

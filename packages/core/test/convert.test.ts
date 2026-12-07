@@ -78,7 +78,8 @@ describe('convert + simulate', () => {
 
   it('hyper processors are fed by a cryofluid network with one inlet on the bottom edge', () => {
     for (const gameVersion of ['v7', 'v8'] as const) {
-      const result = convertAnimation({ gameVersion, displayType: 'large-logic-display', pixelScale: 1, colors: 32, processor: 'hyper-processor' }, 8, 50);
+      // Without the switch: this layout fills the display queue to its per-tick limit, where any timing change can move a flush.
+      const result = convertAnimation({ gameVersion, displayType: 'large-logic-display', pixelScale: 1, colors: 32, processor: 'hyper-processor', toggle: false }, 8, 50);
       expect(result.stats.processors).toBeGreaterThan(4);
       const s = readSchematic(result.schematic);
       const routers = new Set(s.tiles.filter((t) => t.block === 'liquid-router').map((t) => `${t.x},${t.y}`));
@@ -100,9 +101,68 @@ describe('convert + simulate', () => {
   });
 });
 
+describe('in-game switch', () => {
+  const cases: [string, ConvertOptionsInput][] = [
+    ['v7 logic display', { gameVersion: 'v7', displayType: 'logic-display', pixelScale: 4 }],
+    ['v8 tile display', { gameVersion: 'v8', displayType: 'tile-logic-display', tileWidth: 4, tileHeight: 3, pixelScale: 2 }],
+    ['v8 ROM', { gameVersion: 'v8', displayType: 'logic-display', pixelScale: 4, encoding: 'rom', realtime: false }],
+    ['world processors', { gameVersion: 'v8', displayType: 'logic-display', displayColumns: 2, pixelScale: 2, processor: 'world-processor' }],
+  ];
+
+  it.each(cases)('%s: turning the switch off freezes the picture, turning it on resumes in sync', (_, options) => {
+    const result = convertAnimation(options, 20);
+    expect(result.stats.toggle).toBe(true);
+    const n = result.build.delays.length;
+    const loopMs = result.stats.loopMs;
+    const sim = simulate(result.build, { fast: true, loops: 3, switchOff: { fromMs: loopMs, toMs: 2 * loopMs } });
+    expect(sim.dropped).toBe(0);
+    // Busy workers check the switch at least every second and controllers need a few ticks, so allow 1.2s to settle.
+    const settled = n + Math.ceil(1200 / result.build.delays[0]);
+    const off = sim.frames.slice(settled, 2 * n);
+    expect(off.length).toBeGreaterThan(2);
+    off.forEach((f, k) => expect(Array.from(f), `frozen frame ${k}`).toEqual(Array.from(off[0])));
+    expect(sim.accuracy.slice(settled, 2 * n).some((a) => a < 1)).toBe(true);
+    // Controllers re-enable their displays one by one, then every worker restarts in sync.
+    const resumed = 2 * n + Math.ceil(200 / result.build.delays[0]);
+    sim.accuracy.slice(resumed).forEach((a, k) => expect(a, `frame ${k} after switching on`).toBe(1));
+  });
+
+  it('controllers link the switch and every display tile the workers use, within range', () => {
+    const result = convertAnimation(cases[1][1]);
+    const s = readSchematic(result.schematic);
+    const sw = s.tiles.filter((t) => t.block === 'switch');
+    expect(sw).toHaveLength(1);
+    const controlled = new Set<string>();
+    const workerTargets = new Set<string>();
+    for (const p of s.tiles.filter((t) => t.block === 'micro-processor' || t.block === 'logic-processor')) {
+      const { code, links } = readProcessorConfig(p.config!);
+      const at = (l: { x: number; y: number }) => `${p.x + l.x},${p.y + l.y}`;
+      if (!code.includes('switch1')) {
+        workerTargets.add(at(links[0]));
+        continue;
+      }
+      const range = p.block === 'micro-processor' ? 10 : 22;
+      const center = (v: number) => v + (p.block === 'logic-processor' ? 0.5 : 0);
+      for (const l of links) expect(Math.hypot(p.x + l.x - center(p.x), p.y + l.y - center(p.y))).toBeLessThanOrEqual(range + 0.5);
+      expect(at(links[0])).toBe(`${sw[0].x},${sw[0].y}`);
+      links.slice(1).forEach((l) => controlled.add(at(l)));
+    }
+    expect(workerTargets.size).toBeGreaterThan(1);
+    expect([...workerTargets].every((t) => controlled.has(t))).toBe(true);
+    expect(result.stats.buildCost.graphite).toBeGreaterThanOrEqual(5);
+  });
+
+  it('can be left out', () => {
+    const result = convertAnimation({ gameVersion: 'v7', displayType: 'logic-display', pixelScale: 4, toggle: false });
+    expect(result.stats.toggle).toBe(false);
+    expect(readSchematic(result.schematic).tiles.some((t) => t.block === 'switch')).toBe(false);
+    expect(result.build.workers.some((w) => w.code.includes('@enabled'))).toBe(false);
+  });
+});
+
 describe('schematic output', () => {
   it('is readable by an independent msch implementation', () => {
-    const result = convertAnimation({ gameVersion: 'v7', displayType: 'logic-display', pixelScale: 4 });
+    const result = convertAnimation({ gameVersion: 'v7', displayType: 'logic-display', pixelScale: 4, toggle: false });
     expect(result.base64.startsWith('bXNjaA')).toBe(true);
     const parsed = Schematic.read(Buffer.from(fromBase64(result.base64)));
     if (typeof parsed === 'string') throw new Error(parsed);
@@ -141,7 +201,7 @@ describe('schematic output', () => {
     // No block overlaps another.
     const used = new Set<string>();
     for (const t of s.tiles) {
-      const size = t.block === 'micro-processor' || t.block === 'tile-logic-display' ? 1 : 3;
+      const size = ['micro-processor', 'tile-logic-display', 'switch'].includes(t.block) ? 1 : 3;
       const off = -Math.floor((size - 1) / 2);
       for (let dy = 0; dy < size; dy++) {
         for (let dx = 0; dx < size; dx++) {

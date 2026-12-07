@@ -142,6 +142,7 @@ export async function decodeSource(
   target: DecodeTarget,
   ffmpegPath: string,
   onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<DecodeResult> {
   const warnings: string[] = [];
   const cap = frameCap(options, target);
@@ -154,14 +155,20 @@ export async function decodeSource(
   }
   const capped: ConvertOptions = { ...options, maxFrames: cap };
   let frames: RgbaFrame[];
-  if (info.kind === 'animated' || info.kind === 'still') frames = await decodeWithSharp(file, capped, target, onProgress);
-  else if (info.kind === 'sequence') frames = await decodeZip(file, capped, target, onProgress);
-  else frames = await decodeWithFfmpeg(file, capped, target, ffmpegPath);
+  if (info.kind === 'animated' || info.kind === 'still') frames = await decodeWithSharp(file, capped, target, onProgress, signal);
+  else if (info.kind === 'sequence') frames = await decodeZip(file, capped, target, onProgress, signal);
+  else frames = await decodeWithFfmpeg(file, capped, target, ffmpegPath, signal);
   if (frames.length === 0) throw new Error('No frames could be decoded.');
   return { frames: { width: target.width, height: target.height, frames }, warnings };
 }
 
-async function decodeWithSharp(file: string, options: ConvertOptions, target: DecodeTarget, onProgress?: (f: number) => void): Promise<RgbaFrame[]> {
+async function decodeWithSharp(
+  file: string,
+  options: ConvertOptions,
+  target: DecodeTarget,
+  onProgress?: (f: number) => void,
+  signal?: AbortSignal,
+): Promise<RgbaFrame[]> {
   const meta = await sharp(file, { animated: true, limitInputPixels: false }).metadata();
   const pages = meta.pages ?? 1;
   const delays = Array.from({ length: pages }, (_, i) => meta.delay?.[i]);
@@ -172,6 +179,7 @@ async function decodeWithSharp(file: string, options: ConvertOptions, target: De
   const CHUNK = 24;
   let i = 0;
   while (i < selected.length) {
+    signal?.throwIfAborted();
     const first = selected[i].index;
     let j = i;
     while (j < selected.length && selected[j].index < first + CHUNK) j++;
@@ -191,7 +199,13 @@ async function decodeWithSharp(file: string, options: ConvertOptions, target: De
   return out;
 }
 
-async function decodeZip(file: string, options: ConvertOptions, target: DecodeTarget, onProgress?: (f: number) => void): Promise<RgbaFrame[]> {
+async function decodeZip(
+  file: string,
+  options: ConvertOptions,
+  target: DecodeTarget,
+  onProgress?: (f: number) => void,
+  signal?: AbortSignal,
+): Promise<RgbaFrame[]> {
   const entries = unzipSync(await readFile(file), { filter: (f) => IMAGE_IN_ZIP.test(f.name) && !f.name.startsWith('__MACOSX') });
   const names = Object.keys(entries).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const fixed: ConvertOptions = { ...options, timing: 'fixed' };
@@ -201,6 +215,7 @@ async function decodeZip(file: string, options: ConvertOptions, target: DecodeTa
   );
   const out: RgbaFrame[] = [];
   for (const [n, s] of selected.entries()) {
+    signal?.throwIfAborted();
     const data = await sharp(entries[names[s.index]], { limitInputPixels: false }).resize(resizeOptions(options, target)).ensureAlpha().raw().toBuffer();
     out.push({ data: new Uint8Array(data), delayMs: s.delayMs });
     onProgress?.((n + 1) / selected.length);
@@ -218,7 +233,13 @@ function scaleFilter(options: ConvertOptions, target: DecodeTarget): string {
 }
 
 /** Videos are sampled at the requested fps; frameStart/frameStep apply to the sampled frames. */
-async function decodeWithFfmpeg(file: string, options: ConvertOptions, target: DecodeTarget, ffmpegPath: string): Promise<RgbaFrame[]> {
+async function decodeWithFfmpeg(
+  file: string,
+  options: ConvertOptions,
+  target: DecodeTarget,
+  ffmpegPath: string,
+  signal?: AbortSignal,
+): Promise<RgbaFrame[]> {
   const sampled = options.frameStart + options.maxFrames * options.frameStep;
   const args = ['-hide_banner', '-loglevel', 'error', '-ss', String(options.videoStart)];
   if (options.videoDuration) args.push('-t', String(options.videoDuration));
@@ -226,7 +247,7 @@ async function decodeWithFfmpeg(file: string, options: ConvertOptions, target: D
   args.push('-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1');
   const frameBytes = target.width * target.height * 4;
   const keep = (i: number) => i >= options.frameStart && (i - options.frameStart) % options.frameStep === 0;
-  const frames = await runFfmpegFrames(ffmpegPath, args, frameBytes, keep);
+  const frames = await runFfmpegFrames(ffmpegPath, args, frameBytes, keep, signal);
   const delayMs = 1000 / options.fps / options.speed;
   return frames.slice(0, options.maxFrames).map((data) => ({ data, delayMs }));
 }
@@ -243,9 +264,15 @@ function runFfmpeg(ffmpegPath: string, args: string[], allowFailure: boolean): P
 }
 
 /** Streams raw RGBA frames from ffmpeg, keeping only the frames selected by `keep`. */
-function runFfmpegFrames(ffmpegPath: string, args: string[], frameBytes: number, keep: (index: number) => boolean): Promise<Uint8Array[]> {
+function runFfmpegFrames(
+  ffmpegPath: string,
+  args: string[],
+  frameBytes: number,
+  keep: (index: number) => boolean,
+  signal?: AbortSignal,
+): Promise<Uint8Array[]> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], signal });
     const frames: Uint8Array[] = [];
     let current = new Uint8Array(frameBytes);
     let filled = 0;

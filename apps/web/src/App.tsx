@@ -50,8 +50,14 @@ export function App() {
   const [result, setResult] = useState<JobResult | null>(null);
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState(false);
   const pollRef = useRef<number | null>(null);
+  // Bumped on cancel (and new work) so in-flight requests and polls know their results are stale.
+  const runRef = useRef(0);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const jobIdRef = useRef<string | null>(null);
 
   // Render's free tier sleeps; keep retrying until the server answers.
   useEffect(() => {
@@ -81,18 +87,40 @@ export function App() {
 
   const doUpload = useCallback(async (f: File): Promise<UploadResponse> => {
     setUploadProgress(0);
+    const abort = new AbortController();
+    uploadAbortRef.current = abort;
     try {
-      const res = await api.uploadFile(f, setUploadProgress);
+      const res = await api.uploadFile(f, setUploadProgress, abort.signal);
       setUpload(res);
       return res;
     } finally {
-      setUploadProgress(null);
+      if (uploadAbortRef.current === abort) {
+        uploadAbortRef.current = null;
+        setUploadProgress(null);
+      }
     }
   }, []);
 
+  const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+
+  /** Stops any upload, polling and server job in progress; returns the new run number. */
+  const stopActive = (): number => {
+    const run = ++runRef.current;
+    uploadAbortRef.current?.abort();
+    if (pollRef.current) clearTimeout(pollRef.current);
+    // Cancelling an already finished job is a no-op on the server.
+    if (jobIdRef.current) void api.cancelJob(jobIdRef.current).catch(() => undefined);
+    jobIdRef.current = null;
+    setStarting(false);
+    setUploadProgress(null);
+    return run;
+  };
+
   const chooseFile = async (f: File | undefined) => {
     if (!f) return;
+    const run = stopActive();
     setError(null);
+    setNotice(null);
     setResult(null);
     setPreview(null);
     setJob(null);
@@ -106,35 +134,43 @@ export function App() {
     try {
       await doUpload(f);
     } catch (e) {
-      setError((e as Error).message);
+      if (run === runRef.current && !isAbort(e)) setError((e as Error).message);
     }
   };
 
-  const poll = (id: string) => {
+  const poll = (id: string, run: number) => {
     pollRef.current = window.setTimeout(async () => {
       try {
         const status = await api.getJob(id);
+        if (run !== runRef.current) return;
         setJob(status);
         if (status.status === 'done') {
           const [r, p] = await Promise.all([api.getResult(id), api.getPreview(id)]);
+          if (run !== runRef.current) return;
           setResult(r);
           setPreview(p);
         } else if (status.status === 'error') {
           setError(status.error ?? 'Conversion failed.');
+        } else if (status.status === 'cancelled') {
+          setNotice('Conversion cancelled.');
         } else {
-          poll(id);
+          poll(id, run);
         }
       } catch (e) {
-        setError((e as Error).message);
+        if (run === runRef.current) setError((e as Error).message);
       }
     }, 800);
   };
 
   const convert = async () => {
     if (!file) return;
+    const run = ++runRef.current;
+    jobIdRef.current = null;
     setError(null);
+    setNotice(null);
     setResult(null);
     setPreview(null);
+    setStarting(true);
     try {
       let current = upload ?? (await doUpload(file));
       let created: JobStatus;
@@ -146,11 +182,26 @@ export function App() {
         current = await doUpload(file);
         created = await api.createJob(current.uploadId, options);
       }
+      if (run !== runRef.current) {
+        // Cancelled while the job was being created.
+        void api.cancelJob(created.id).catch(() => undefined);
+        return;
+      }
+      jobIdRef.current = created.id;
       setJob(created);
-      poll(created.id);
+      poll(created.id, run);
     } catch (e) {
-      setError((e as Error).message);
+      if (run === runRef.current && !isAbort(e)) setError((e as Error).message);
+    } finally {
+      if (run === runRef.current) setStarting(false);
     }
+  };
+
+  const cancel = () => {
+    stopActive();
+    setJob(null);
+    setError(null);
+    setNotice('Cancelled.');
   };
 
   const copy = async () => {
@@ -160,7 +211,7 @@ export function App() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const busy = uploadProgress !== null || (job !== null && job.status !== 'done' && job.status !== 'error');
+  const busy = starting || uploadProgress !== null || (job !== null && !['done', 'error', 'cancelled'].includes(job.status));
   const info = upload?.info ?? null;
 
   return (
@@ -208,11 +259,16 @@ export function App() {
             <button type="button" className="primary" disabled={!file || busy || server !== 'online'} onClick={() => void convert()}>
               {busy ? 'Working…' : 'Convert'}
             </button>
+            {busy && (
+              <button type="button" onClick={cancel}>
+                Cancel
+              </button>
+            )}
             <button type="button" onClick={() => setOptions({ ...defaultOptions, name: options.name })} disabled={busy}>
               Reset settings
             </button>
           </div>
-          {job && job.status !== 'done' && job.status !== 'error' && (
+          {job && busy && (
             <div className="progress">
               <progress value={job.progress} max={1} />
               <span>
@@ -222,6 +278,7 @@ export function App() {
             </div>
           )}
           {error && <p className="error">{error}</p>}
+          {notice && !busy && <p className="hint">{notice}</p>}
         </section>
 
         {result && (
@@ -266,6 +323,8 @@ export function App() {
                       .map(([k, v]) => `${v} ${k}`)
                       .join(', ') || 'free'}
                   </dd>
+                  <dt>On/off switch</dt>
+                  <dd>{result.stats.toggle ? 'Included' : 'None'}</dd>
                 </dl>
                 {result.warnings.length > 0 && (
                   <ul className="warnings">
@@ -287,6 +346,7 @@ export function App() {
                 <p className="hint">
                   In Mindustry open <b>Schematics → Import schematic → Import from clipboard</b>, or put the .msch file in your schematics folder.
                   The <b>GifToLogic mod</b> can do all of this in-game.
+                  {result.stats.toggle && ' Flip the switch by the bottom of the display to turn the animation off and on.'}
                 </p>
               </div>
             </div>

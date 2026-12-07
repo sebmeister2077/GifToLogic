@@ -28,6 +28,7 @@ const DEFAULTS = {
 	processor: "micro-processor",
 	worldIpt: 250,
 	realtime: true,
+	toggle: true,
 };
 
 // Keep in sync with apps/web/src/presets.ts.
@@ -102,6 +103,7 @@ function importSchematic(dialog, result) {
 	const stats = result.stats;
 	let summary = stats.processors + " " + stats.processorType + "s, " + stats.schematicWidth + "x" + stats.schematicHeight + " tiles, " +
 		stats.frames + " frames at " + stats.estimatedFps.toFixed(1) + " fps.";
+	if (stats.toggle) summary += "\nFlip the switch by the bottom of the display to turn it off and on.";
 	if (result.warnings.length > 0) summary += "\n\n[lightgray]" + result.warnings.join("\n\n");
 	if (Vars.state.isGame()) {
 		dialog.hide();
@@ -123,8 +125,8 @@ function poll(dialog, jobId) {
 						fail("Could not import the schematic: " + e);
 					}
 				}), fail);
-			} else if (job.status == "error") {
-				fail(job.error || "Conversion failed.");
+			} else if (job.status == "error" || job.status == "cancelled") {
+				fail(job.error || (job.status == "cancelled" ? "Conversion cancelled." : "Conversion failed."));
 			} else {
 				const stage = job.status == "queued" ? "Queued (position " + job.queuePosition + ")" : job.stage;
 				setStatus(stage + "... " + Math.round(job.progress * 100) + "%");
@@ -282,6 +284,8 @@ function buildOptions(table) {
 	}
 	check(table, "Keep up with the frame rate", "realtime", true, false);
 	hint(table, "Adds processors until every frame is drawn on time. Off = fewest processors, but playback may be slower.");
+	check(table, "In-game on/off switch", "toggle", true, false);
+	hint(table, "Adds a switch by the display (plus a small processor) to turn the animation off and on. Costs very little.");
 
 	table.button(state.advanced ? "Hide advanced settings" : "Show advanced settings", () => {
 		state.advanced = !state.advanced;

@@ -38,6 +38,7 @@ export interface JobStats {
   estimatedFps: number;
   startupMs: number;
   realtime: boolean;
+  toggle: boolean;
   batchSize: number;
   buildCost: Record<string, number>;
   schematicBytes: number;
@@ -47,7 +48,7 @@ export interface JobStats {
 
 export interface JobStatus {
   id: string;
-  status: 'queued' | 'decoding' | 'converting' | 'done' | 'error';
+  status: 'queued' | 'decoding' | 'converting' | 'done' | 'error' | 'cancelled';
   stage: string;
   progress: number;
   queuePosition: number;
@@ -86,14 +87,20 @@ export function limits(): Promise<{ maxUploadMb: number; ttlMinutes: number }> {
   return request('/api/limits');
 }
 
-/** Uses XHR because fetch cannot report upload progress. */
-export function uploadFile(file: File, onProgress: (fraction: number) => void): Promise<UploadResponse> {
+/** Uses XHR because fetch cannot report upload progress. Rejects with an AbortError when `signal` fires. */
+export function uploadFile(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_URL}/api/uploads`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
     xhr.onload = () => {
       let body: UploadResponse & { error?: string };
       try {
@@ -116,6 +123,10 @@ export function createJob(uploadId: string, options: ConvertOptions): Promise<Jo
 
 export function getJob(id: string): Promise<JobStatus> {
   return request(`/api/jobs/${id}`);
+}
+
+export function cancelJob(id: string): Promise<JobStatus> {
+  return request(`/api/jobs/${id}/cancel`, { method: 'POST' });
 }
 
 export function getResult(id: string): Promise<JobResult> {

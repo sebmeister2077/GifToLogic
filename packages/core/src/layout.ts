@@ -170,18 +170,148 @@ function layoutWorldProcessors(
   });
 }
 
+/** In-game on/off switch and the processors that copy its state onto the displays. */
+export interface ToggleLayout {
+  switchTile: { x: number; y: number };
+  controllers: { block: ProcessorType; x: number; y: number; targets: LayoutDisplay[] }[];
+}
+
+export const SWITCH_REQUIREMENTS: Record<string, number> = { copper: 5, graphite: 5 };
+
+/** How many free tiles near the displays to try as the switch position. */
+const SWITCH_CANDIDATES = 24;
+const TOGGLE_MARGIN = 4;
+
+/**
+ * Places a switch near the bottom of the displays and enough controllers (each linked to the switch) to reach
+ * every display building in `targets`. World processors use one controller with unlimited range.
+ * Returns null if there is no room.
+ */
+export function layoutToggle(
+  displays: LayoutDisplay[],
+  targets: LayoutDisplay[],
+  workers: WorkerPlacement[],
+  processor: ProcessorType,
+  coolant: CoolantTile[] = [],
+): ToggleLayout | null {
+  const psize = PROCESSORS[processor].size;
+  const boxes = [
+    ...displays.map((d) => ({ x: d.x + footprintOffset(d.size), y: d.y + footprintOffset(d.size), size: d.size })),
+    ...workers.map((w) => ({ x: w.x + footprintOffset(psize), y: w.y + footprintOffset(psize), size: psize })),
+    ...coolant.map((c) => ({ x: c.x, y: c.y, size: 1 })),
+  ];
+  const occupied = new Set<string>();
+  const key = (x: number, y: number) => `${x},${y}`;
+  for (const b of boxes) for (let dy = 0; dy < b.size; dy++) for (let dx = 0; dx < b.size; dx++) occupied.add(key(b.x + dx, b.y + dy));
+  const minX = Math.min(...boxes.map((b) => b.x));
+  const minY = Math.min(...boxes.map((b) => b.y));
+  const maxX = Math.max(...boxes.map((b) => b.x + b.size - 1));
+  const maxY = Math.max(...boxes.map((b) => b.y + b.size - 1));
+  // Stay close to the layout without growing the schematic past the size limit.
+  const area = {
+    x0: Math.max(minX - TOGGLE_MARGIN, maxX - MAX_SCHEMATIC_SIZE + 1),
+    x1: Math.min(maxX + TOGGLE_MARGIN, minX + MAX_SCHEMATIC_SIZE - 1),
+    y0: Math.max(minY - TOGGLE_MARGIN, maxY - MAX_SCHEMATIC_SIZE + 1),
+    y1: Math.min(maxY + TOGGLE_MARGIN, minY + MAX_SCHEMATIC_SIZE - 1),
+  };
+  const fits = (x: number, y: number, size: number, taken: Set<string>) => {
+    const o = footprintOffset(size);
+    for (let dy = 0; dy < size; dy++) {
+      for (let dx = 0; dx < size; dx++) {
+        const tx = x + o + dx;
+        const ty = y + o + dy;
+        if (tx < area.x0 || tx > area.x1 || ty < area.y0 || ty > area.y1 || occupied.has(key(tx, ty)) || taken.has(key(tx, ty))) return false;
+      }
+    }
+    return true;
+  };
+
+  const dMinX = Math.min(...displays.map((d) => d.x + footprintOffset(d.size)));
+  const dMaxX = Math.max(...displays.map((d) => d.x + footprintOffset(d.size) + d.size - 1));
+  const dMinY = Math.min(...displays.map((d) => d.y + footprintOffset(d.size)));
+  const anchor = { x: (dMinX + dMaxX) / 2, y: dMinY - 1 };
+  const free: { x: number; y: number; dist: number }[] = [];
+  for (let y = area.y0; y <= area.y1; y++) {
+    for (let x = area.x0; x <= area.x1; x++) if (!occupied.has(key(x, y))) free.push({ x, y, dist: Math.hypot(x - anchor.x, y - anchor.y) });
+  }
+  free.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x);
+  const switches = free.slice(0, SWITCH_CANDIDATES);
+
+  if (PROCESSORS[processor].privileged) {
+    const sw = switches[0];
+    const ctrl = sw && free.find((f) => f !== sw);
+    if (!sw || !ctrl) return null;
+    return { switchTile: { x: sw.x, y: sw.y }, controllers: [{ block: processor, x: ctrl.x, y: ctrl.y, targets }] };
+  }
+
+  for (const block of ['micro-processor', 'logic-processor'] as const) {
+    const spec = PROCESSORS[block];
+    const size = spec.size;
+    const reach = Math.ceil(spec.range / TILE_SIZE) + size;
+    for (const sw of switches) {
+      const taken = new Set([key(sw.x, sw.y)]);
+      const options: { x: number; y: number; dist: number; covers: number[] }[] = [];
+      for (let y = sw.y - reach; y <= sw.y + reach; y++) {
+        for (let x = sw.x - reach; x <= sw.x + reach; x++) {
+          const dist = Math.hypot(center(x, size) - sw.x, center(y, size) - sw.y);
+          // LogicBlock.validLink: within(range + other.block.size * tilesize / 2); the switch is 1x1.
+          if (dist * TILE_SIZE > spec.range + TILE_SIZE / 2 || !fits(x, y, size, taken)) continue;
+          const covers: number[] = [];
+          targets.forEach((t, i) => {
+            const d = Math.hypot(center(t.x, t.size) - center(x, size), center(t.y, t.size) - center(y, size));
+            if (d * TILE_SIZE <= spec.range + (t.size * TILE_SIZE) / 2) covers.push(i);
+          });
+          if (covers.length > 0) options.push({ x, y, dist, covers });
+        }
+      }
+      const uncovered = new Set(targets.map((_, i) => i));
+      const controllers: ToggleLayout['controllers'] = [];
+      while (uncovered.size > 0) {
+        let best: (typeof options)[number] | null = null;
+        let bestGain = 0;
+        for (const o of options) {
+          const gain = o.covers.filter((i) => uncovered.has(i)).length;
+          if (gain === 0 || (best && (gain < bestGain || (gain === bestGain && o.dist >= best.dist)))) continue;
+          if (!fits(o.x, o.y, size, taken)) continue;
+          best = o;
+          bestGain = gain;
+        }
+        if (!best) break;
+        const mine = best.covers.filter((i) => uncovered.has(i));
+        mine.forEach((i) => uncovered.delete(i));
+        const o = footprintOffset(size);
+        for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) taken.add(key(best.x + o + dx, best.y + o + dy));
+        controllers.push({ block, x: best.x, y: best.y, targets: mine.map((i) => targets[i]) });
+      }
+      if (uncovered.size === 0) return { switchTile: { x: sw.x, y: sw.y }, controllers };
+    }
+  }
+  return null;
+}
+
+/** An extra building added to the schematic (switch, toggle controllers). */
+export interface ExtraTile {
+  block: string;
+  x: number;
+  y: number;
+  size: number;
+  config: Uint8Array | null;
+}
+
 /** Shifts everything so the schematic starts at (0,0) and builds the tile list. */
 export function buildTiles(
   displays: LayoutDisplay[],
   workers: (WorkerPlacement & { config: Uint8Array })[],
   processor: ProcessorType,
   coolant: CoolantTile[] = [],
+  extra: ExtraTile[] = [],
 ): { tiles: SchematicTile[]; width: number; height: number } {
   const psize = PROCESSORS[processor].size;
   const boxes = [
     ...displays.map((d) => ({ x: d.x + footprintOffset(d.size), y: d.y + footprintOffset(d.size), size: d.size })),
     ...workers.map((w) => ({ x: w.x + footprintOffset(psize), y: w.y + footprintOffset(psize), size: psize })),
     ...coolant.map((c) => ({ x: c.x, y: c.y, size: 1 })),
+    ...extra.map((e) => ({ x: e.x + footprintOffset(e.size), y: e.y + footprintOffset(e.size), size: e.size })),
   ];
   const minX = Math.min(...boxes.map((b) => b.x));
   const minY = Math.min(...boxes.map((b) => b.y));
@@ -194,6 +324,7 @@ export function buildTiles(
     ...displays.map((d) => ({ block: d.block, x: d.x - minX, y: d.y - minY, config: null, rotation: 0 })),
     ...workers.map((w) => ({ block: processor, x: w.x - minX, y: w.y - minY, config: w.config, rotation: 0 })),
     ...coolant.map((c) => ({ block: c.block, x: c.x - minX, y: c.y - minY, config: null, rotation: c.rotation })),
+    ...extra.map((e) => ({ block: e.block, x: e.x - minX, y: e.y - minY, config: e.config, rotation: 0 })),
   ];
   return { tiles, width, height };
 }

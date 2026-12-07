@@ -37,7 +37,14 @@ export class VmDisplay {
   }
 }
 
-type Value = number | string | VmDisplay | null;
+/** A building processors can link to: a display (or one tile of it) or a switch. */
+export class VmBuilding {
+  enabled = true;
+
+  constructor(readonly display: VmDisplay | null = null) {}
+}
+
+type Value = number | string | VmBuilding | null;
 
 interface Instr {
   op: string;
@@ -81,7 +88,7 @@ export interface VmProcessorOptions {
   privileged: boolean;
   tileX: number;
   tileY: number;
-  links: Record<string, VmDisplay>;
+  links: Record<string, VmBuilding>;
 }
 
 export class VmProcessor {
@@ -90,6 +97,7 @@ export class VmProcessor {
   private pc = 0;
   private accumulator = 0;
   private buffer: number[][] = [];
+  private waitLoops = new Map<number, boolean>();
   ipt: number;
   executed = 0;
 
@@ -202,7 +210,7 @@ export class VmProcessor {
       case 'jump': {
         const target = Number(a[0]);
         if (this.cond(a[1], a[2], a[3])) {
-          const waitLoop = target === this.pc || (target === this.pc - 1 && this.program[target].op === 'sensor');
+          const waitLoop = this.isWaitLoop(target);
           this.pc = target;
           if (waitLoop) return true;
           return false;
@@ -224,8 +232,9 @@ export class VmProcessor {
         break;
       }
       case 'drawflush': {
-        const d = this.value(a[0]);
-        if (d instanceof VmDisplay) {
+        const b = this.value(a[0]);
+        const d = b instanceof VmBuilding ? b.display : null;
+        if (d) {
           if (this.vm.version === 'v8') {
             const added = Math.min(this.buffer.length, MAX_DISPLAY_BUFFER - d.queue.length);
             d.queue.push(...this.buffer.slice(0, added));
@@ -240,9 +249,19 @@ export class VmProcessor {
         break;
       }
       case 'sensor': {
-        const d = this.value(a[1]);
+        const b = this.value(a[1]);
+        if (a[2] === '@enabled') {
+          this.vars.set(a[0], b instanceof VmBuilding ? (b.enabled ? 1 : 0) : null);
+          break;
+        }
         if (a[2] !== '@bufferSize' || this.vm.version !== 'v8') throw new Error(`Unsupported sensor ${a[2]}`);
-        this.vars.set(a[0], d instanceof VmDisplay ? d.queue.length : null);
+        this.vars.set(a[0], b instanceof VmBuilding && b.display ? b.display.queue.length : null);
+        break;
+      }
+      case 'control': {
+        if (a[0] !== 'enabled') throw new Error(`Unsupported control ${a[0]}`);
+        const b = this.value(a[1]);
+        if (b instanceof VmBuilding) b.enabled = this.num(a[2]) !== 0;
         break;
       }
       case 'setrate':
@@ -260,20 +279,32 @@ export class VmProcessor {
     this.pc = next;
     return false;
   }
+
+  /** A backward jump over only sensor/jump instructions cannot make progress until the world changes (next tick). */
+  private isWaitLoop(target: number): boolean {
+    const key = target * 65536 + this.pc;
+    let wait = this.waitLoops.get(key);
+    if (wait === undefined) {
+      wait = target <= this.pc;
+      for (let i = target; wait && i < this.pc; i++) wait = this.program[i].op === 'sensor' || this.program[i].op === 'jump';
+      this.waitLoops.set(key, wait);
+    }
+    return wait;
+  }
 }
 
 export class Vm {
   tick = 0;
   readonly processors: VmProcessor[] = [];
-  private blocks = new Map<string, VmDisplay>();
+  private blocks = new Map<string, VmBuilding>();
 
   constructor(readonly version: 'v7' | 'v8') {}
 
-  addBlock(x: number, y: number, display: VmDisplay): void {
-    this.blocks.set(`${x},${y}`, display);
+  addBlock(x: number, y: number, building: VmBuilding): void {
+    this.blocks.set(`${x},${y}`, building);
   }
 
-  blockAt(x: number, y: number): VmDisplay | null {
+  blockAt(x: number, y: number): VmBuilding | null {
     return this.blocks.get(`${Math.floor(x)},${Math.floor(y)}`) ?? null;
   }
 

@@ -26,6 +26,7 @@ Presets leave the display size, frame range and game version alone.
 | Video start / length / frames per second | Which part of the video, and how smooth | Fewer frames per second → cheaper |
 | Processor | — | Faster processors cost more each but far fewer are needed. Hyper processors stop without cryofluid (4.8/s each): the schematic places them below the display with liquid-router lanes and one inlet router sticking out of the bottom edge, where you connect your supply. The result warns if one inlet is not enough. World processors can only be placed in the map editor, or on v8 in a game with the *Allow Editing World Processors* rule (Custom game → Rules → Resources & Building). Sandbox alone is not enough: only the displays get built. |
 | Keep up with the frame rate | Off = playback may be slower than the original | Off = fewest processors |
+| In-game on/off switch (default on) | Adds a switch by the bottom of the display. Off freezes the picture within about a second; on restarts it in sync with the loop. | One switch (5 copper, 5 graphite) and one or a few small controller processors. Workers check the switch only where they have spare time (at least once per second), usually about 1–2% more processors in dense micro-processor layouts. |
 
 ## Advanced settings
 

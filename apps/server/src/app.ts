@@ -98,11 +98,14 @@ export async function buildApp(config: ServerConfig, ffmpegPath: string): Promis
   const getResult = (id: string) => {
     const job = getJob(id);
     if (job.status === 'error') throw new HttpError(422, job.error ?? 'Conversion failed.');
+    if (job.status === 'cancelled') throw new HttpError(409, 'The job was cancelled.');
     if (!job.result) throw new HttpError(409, 'The job is not finished yet.');
     return { job, result: job.result };
   };
 
   app.get<{ Params: { id: string } }>('/api/jobs/:id', { config: { rateLimit: false } }, async (req) => jobView(getJob(req.params.id), jobs));
+
+  app.post<{ Params: { id: string } }>('/api/jobs/:id/cancel', async (req) => jobView(jobs.cancel(req.params.id), jobs));
 
   app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/jobs/:id/result', async (req, reply) => {
     const { job, result } = getResult(req.params.id);

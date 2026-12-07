@@ -32,6 +32,7 @@ web (Vercel) ───┘                   └─ core ─► schematic (base64
 - **Flush budgeting.** On v8, workers check `sensor @bufferSize` before each `drawflush`, so the display queue (1024) never overflows. On v7 the batch size shrinks as more workers share a display.
 - **Real-time planning.** The planner keeps growing worker regions while each frame still fits in its time slot (`instructions/tick × 60 × delay`). With *Keep up with the frame rate* off, it only packs to the 1000-instruction limit (fewer processors, slower playback).
 - **Verification.** Every conversion is run in a tick-accurate mlog VM. The server reports *simulated accuracy* and the web preview shows exactly what the display would show.
+- **In-game on/off switch** (optional, on by default). Linking every worker to one switch is impossible (link range), so one or more controller processors next to the switch copy its state onto the displays with `control enabled`. Mindustry keeps that state, saves it with the map, and restores it when the controller is removed. Workers already link to their display, so they `sensor @enabled` it right after waiting for a frame. They pause while it is off, then restart from the top to rejoin the shared `@time` clock. The check is only placed in steps with spare instruction budget, but at least once per second of loop time. A disabled display keeps showing its last picture.
 - **Hyper processor cooling.** Hyper processors stop without cryofluid, and blocks only pass liquid to their neighbours. Hyper workers are therefore placed in a comb below the displays. Every processor touches a 1-tile lane of liquid routers, the lanes hang from a one-way conduit trunk along the bottom edge, and one inlet router sticks out of the middle of that edge. A port of Mindustry's liquid rules ([`cooling.ts`](packages/core/src/cooling.ts)) checks that every processor stays cooled and warns if one inlet isn't enough.
 
 ### Encodings
@@ -94,6 +95,7 @@ The server uses the `ffmpeg-static` binary unless `FFMPEG_PATH` is set.
 | `POST` | `/api/uploads` | Raw file body (`application/octet-stream`, optional `X-Filename`). Returns `{ uploadId, info }`. |
 | `POST` | `/api/jobs` | `{ uploadId, options }`. Options are documented in [`options.ts`](packages/core/src/options.ts). Returns the job status. |
 | `GET` | `/api/jobs/:id` | `{ status, stage, progress, stats, warnings, error }` |
+| `POST` | `/api/jobs/:id/cancel` | Stops a queued or running job (status becomes `cancelled`); finished jobs are left alone. Returns the job status. |
 | `GET` | `/api/jobs/:id/result` | `{ name, base64, stats, warnings }`; add `?format=msch` to download the file. |
 | `GET` | `/api/jobs/:id/preview` | Simulated playback: `{ width, height, delays, data: base64(zlib(RGB frames)), accuracy }` |
 

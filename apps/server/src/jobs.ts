@@ -18,7 +18,7 @@ export interface Upload {
   createdAt: number;
 }
 
-export type JobStatus = 'queued' | 'decoding' | 'converting' | 'done' | 'error';
+export type JobStatus = 'queued' | 'decoding' | 'converting' | 'done' | 'error' | 'cancelled';
 
 export interface JobResult {
   schematic: Uint8Array;
@@ -39,6 +39,8 @@ export interface Job {
   result: JobResult | null;
   createdAt: number;
   finishedAt: number | null;
+  /** Aborts decoding (ffmpeg) and the converter thread when the job is cancelled. */
+  abort: AbortController;
 }
 
 export class HttpError extends Error {
@@ -119,10 +121,27 @@ export class JobManager {
       result: null,
       createdAt: Date.now(),
       finishedAt: null,
+      abort: new AbortController(),
     };
     this.jobs.set(job.id, job);
     this.queue.push(job.id);
     this.pump();
+    return job;
+  }
+
+  /** Stops a queued or running job. Finished jobs are left as they are. */
+  cancel(id: string): Job {
+    const job = this.jobs.get(id);
+    if (!job) throw new HttpError(404, 'Job not found or expired.');
+    if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') return job;
+    const queued = this.queue.indexOf(id);
+    if (queued >= 0) {
+      this.queue.splice(queued, 1);
+      job.finishedAt = Date.now();
+    }
+    job.status = 'cancelled';
+    job.stage = 'cancelled';
+    job.abort.abort();
     return job;
   }
 
@@ -137,6 +156,7 @@ export class JobManager {
       this.running++;
       this.run(job)
         .catch((e: unknown) => {
+          if (job.status === 'cancelled') return;
           job.status = 'error';
           job.error = e instanceof Error ? e.message : String(e);
         })
@@ -149,6 +169,7 @@ export class JobManager {
   }
 
   private setProgress(job: Job, stage: string, fraction: number): void {
+    if (job.status === 'cancelled') return;
     const [a, b] = STAGES[stage] ?? [job.progress, job.progress];
     job.stage = stage;
     job.progress = Math.max(job.progress, a + (b - a) * Math.min(1, Math.max(0, fraction)));
@@ -157,6 +178,7 @@ export class JobManager {
   private async run(job: Job): Promise<void> {
     const upload = this.uploads.get(job.uploadId);
     if (!upload) throw new Error('Upload expired before the job started.');
+    const signal = job.abort.signal;
     job.status = 'decoding';
     this.setProgress(job, 'decode', 0);
     const geometry = computeGeometry(job.options);
@@ -167,10 +189,12 @@ export class JobManager {
       { width: geometry.imageWidth, height: geometry.imageHeight, maxTotalPixels: this.config.maxTotalPixels },
       this.ffmpegPath,
       (f) => this.setProgress(job, 'decode', f),
+      signal,
     );
+    signal.throwIfAborted();
     job.status = 'converting';
     const input: WorkerInput = { frames: decoded.frames, options: job.options };
-    const result = await this.runWorker(job, input);
+    const result = await this.runWorker(job, input, signal);
     result.warnings = [...decoded.warnings, ...result.warnings];
     job.result = result;
     job.status = 'done';
@@ -178,7 +202,7 @@ export class JobManager {
     job.progress = 1;
   }
 
-  private runWorker(job: Job, input: WorkerInput): Promise<JobResult> {
+  private runWorker(job: Job, input: WorkerInput, signal: AbortSignal): Promise<JobResult> {
     const transfer = input.frames.frames.map((f) => f.data.buffer as ArrayBuffer);
     return new Promise((resolve, reject) => {
       const worker = new Worker(workerEntry(), { workerData: input, transferList: transfer });
@@ -186,6 +210,11 @@ export class JobManager {
         void worker.terminate();
         reject(new Error(`Conversion took longer than ${this.config.jobTimeoutMs / 1000}s. Try fewer frames, colours or a lower resolution.`));
       }, this.config.jobTimeoutMs);
+      const onAbort = () => {
+        void worker.terminate();
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
       worker.on('message', (m: WorkerMessage) => {
         if (m.type === 'progress') this.setProgress(job, m.stage, m.fraction);
         else if (m.type === 'error') reject(new Error(m.message));
@@ -194,6 +223,7 @@ export class JobManager {
       worker.on('error', reject);
       worker.on('exit', (code) => {
         clearTimeout(timeout);
+        signal.removeEventListener('abort', onAbort);
         if (code !== 0) reject(new Error(`Converter crashed (exit ${code}); the input may be too large.`));
       });
     });

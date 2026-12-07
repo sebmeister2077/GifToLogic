@@ -53,6 +53,8 @@ export const convertOptionsSchema = z.object({
   encoding: z.enum(['unrolled', 'rom']).default('unrolled'),
   /** Split work across enough processors to keep up with the frame rate. */
   realtime: z.boolean().default(true),
+  /** Adds a switch that turns the animation on and off in-game. */
+  toggle: z.boolean().default(true),
 });
 
 export type ConvertOptions = z.output<typeof convertOptionsSchema>;

@@ -80,7 +80,9 @@ describe('server', () => {
     const result = (await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/result` })).json();
     const schem = readSchematic(fromBase64(result.base64));
     expect(schem.tiles.filter((t) => t.block === 'logic-display')).toHaveLength(1);
-    expect(schem.tiles.filter((t) => t.block === 'micro-processor').length).toBe(status.stats.processors);
+    // Workers plus the controller of the in-game switch.
+    expect(schem.tiles.filter((t) => t.block === 'switch')).toHaveLength(1);
+    expect(schem.tiles.filter((t) => t.block === 'micro-processor').length).toBe(status.stats.processors + 1);
 
     const file = await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/result?format=msch` });
     expect(file.headers['content-disposition']).toContain('.msch');
@@ -125,6 +127,23 @@ describe('server', () => {
     const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8, fps: 4, maxFrames: 5, colors: 8, processor: 'hyper-processor' });
     expect(status.error).toBeNull();
     expect(status.stats.sourceFrames).toBe(5);
+  });
+
+  it('cancels a job and keeps serving later jobs', async () => {
+    const up = await upload(makeGif(80, 80, 12), 'cancel.gif');
+    const created = await ctx.app.inject({ method: 'POST', url: '/api/jobs', payload: { uploadId: up.json().uploadId, options: { pixelScale: 1, colors: 32 } } });
+    const id = created.json().id as string;
+    const cancelled = await ctx.app.inject({ method: 'POST', url: `/api/jobs/${id}/cancel` });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json().status).toBe('cancelled');
+    // Give the aborted work time to unwind; it must not overwrite the status.
+    await new Promise((r) => setTimeout(r, 500));
+    expect((await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}` })).json().status).toBe('cancelled');
+    expect((await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}/result` })).statusCode).toBe(409);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/jobs/nope/cancel' })).statusCode).toBe(404);
+
+    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8 });
+    expect(status.status).toBe('done');
   });
 
   it('rejects bad input with helpful errors', async () => {

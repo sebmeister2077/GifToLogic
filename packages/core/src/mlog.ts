@@ -46,6 +46,10 @@ export interface CodegenParams {
   world: { rate: number; dx: number; dy: number } | null;
   /** Max keyframe entry points used to start mid-animation. */
   maxEntries: number;
+  /** Pause while the display is disabled (by the in-game switch), then restart in sync. */
+  toggle: boolean;
+  /** Max instructions a loop step may use in `budgetMs` (set by the planner); the toggle check only goes where it fits. */
+  stepBudget?: (budgetMs: number) => number;
 }
 
 export interface StepCost {
@@ -76,6 +80,7 @@ function displayVar(params: CodegenParams): string {
 }
 
 function emitPrelude(asm: Asm, params: CodegenParams): void {
+  asm.label('start');
   if (!params.world) return;
   asm.emit(`setrate ${params.world.rate}`);
   asm.emit(`op add gx @thisx ${params.world.dx}`);
@@ -83,6 +88,26 @@ function emitPrelude(asm: Asm, params: CodegenParams): void {
   asm.label('getblock');
   asm.emit('getblock building disp gx gy');
   asm.jump('getblock', 'strictEqual', 'disp', 'null');
+}
+
+/** Instructions of the toggle check (sensor + jump). */
+const TOGGLE_CHECK_COST = 2;
+/** Longest stretch of loop time a worker may draw without checking the switch (500ms cost ~10% more processors). */
+const MAX_TOGGLE_GAP_MS = 1000;
+
+/** Jumps to `paused` while the display is disabled; `strictEqual 0` keeps a missing display (null) from pausing. */
+function emitToggleCheck(asm: Asm, params: CodegenParams): void {
+  asm.emit(`sensor en ${displayVar(params)} @enabled`);
+  asm.jump('paused', 'strictEqual', 'en', '0');
+}
+
+/** Idles while switched off, then restarts from the top so the worker rejoins the shared @time clock. */
+function emitPaused(asm: Asm, params: CodegenParams): void {
+  if (!params.toggle) return;
+  asm.label('paused');
+  asm.emit(`sensor en ${displayVar(params)} @enabled`);
+  asm.jump('paused', 'strictEqual', 'en', '0');
+  asm.jump('start', 'always');
 }
 
 /** Loop indices of keyframes usable as entry points (frame 0 always uses the entry frame). */
@@ -106,6 +131,31 @@ function loopOrder(n: number): number[] {
   for (let i = 1; i < n; i++) order.push(i);
   order.push(0);
   return order;
+}
+
+/** A linked block name (normal processors) or a tile offset from the processor resolved with getblock (world processors). */
+export type BlockRef = string | { dx: number; dy: number };
+
+/**
+ * Copies the switch state onto the displays with `control enabled`; workers pause while their display is disabled.
+ * The state persists in-game, and removing the controller re-enables the displays it disabled.
+ */
+export function generateToggleController(switchRef: BlockRef, displays: BlockRef[]): string {
+  const asm = new Asm();
+  const resolve = (ref: BlockRef, name: string): string => {
+    if (typeof ref === 'string') return ref;
+    asm.emit(`op add tx @thisx ${ref.dx}`);
+    asm.emit(`op add ty @thisy ${ref.dy}`);
+    asm.emit(`getblock building ${name} tx ty`);
+    return name;
+  };
+  asm.emit(`sensor on ${resolve(switchRef, 'sw')} @enabled`);
+  // A missing switch (null) counts as on.
+  asm.jump('apply', 'strictEqual', 'on', '0');
+  asm.emit('set on 1');
+  asm.label('apply');
+  for (const d of displays) asm.emit(`control enabled ${resolve(d, 'd')} on 0 0 0`);
+  return asm.build().join('\n');
 }
 
 /** Delay from step i until the next non-empty step (cyclic); the full loop if there is none. */
@@ -137,6 +187,7 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
   const entries = entryFrames(enc.loop, params.maxEntries);
   for (const k of [...entries].reverse()) asm.jump(`entry${k}`, 'greaterThanEq', 'ph', fmtNum(cum[k]));
 
+  const flushCost = params.version === 'v8' ? 3 : 1;
   const flush = (n: number): void => {
     if (params.version === 'v8') {
       const l = `throttle${asm.length}`;
@@ -147,10 +198,10 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
     asm.emit(`drawflush ${disp}`);
   };
 
-  const emitStep = (label: string, frame: FrameCommands, delay: number): number => {
-    const start = asm.length;
-    asm.label(label);
-    asm.jump(label, 'lessThan', '@time', 'dl');
+  /** Draw commands of a frame, with flushes (by batch size) in between. */
+  type BodyItem = string | { flush: number };
+  const body = (frame: FrameCommands): BodyItem[] => {
+    const items: BodyItem[] = [];
     let n = 0;
     for (const run of frame.runs) {
       const col = `draw col %${toHex(params.palette[run.color])} 0 0 0 0 0`;
@@ -158,30 +209,47 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
       for (const rect of run.rects) {
         if (!colorSet || n === 0) {
           if (n + 2 > batch) {
-            flush(n);
+            items.push({ flush: n });
             n = 0;
           }
-          asm.emit(col);
+          items.push(col);
           n++;
           colorSet = true;
         }
         const r = toDisplayRect(cell, params.scale, rect);
-        asm.emit(`draw rect ${r.x} ${r.y} ${r.w} ${r.h} 0 0`);
+        items.push(`draw rect ${r.x} ${r.y} ${r.w} ${r.h} 0 0`);
         n++;
         if (n >= batch) {
-          flush(n);
+          items.push({ flush: n });
           n = 0;
         }
       }
     }
-    if (n > 0) flush(n);
+    if (n > 0) items.push({ flush: n });
+    return items;
+  };
+  /** Instructions of a step: wait jump, body, `op add dl`. */
+  const stepCost = (items: BodyItem[]): number => 2 + items.reduce((a, it) => a + (typeof it === 'string' ? 1 : flushCost), 0);
+
+  /**
+   * The toggle check sits right after the wait, so it sees the switch as the frame starts; its cost is part of the step.
+   */
+  const emitStep = (label: string, items: BodyItem[], delay: number, check: boolean): number => {
+    const start = asm.length;
+    asm.label(label);
+    asm.jump(label, 'lessThan', '@time', 'dl');
+    if (check) emitToggleCheck(asm, params);
+    for (const it of items) {
+      if (typeof it === 'string') asm.emit(it);
+      else flush(it.flush);
+    }
     asm.emit(`op add dl dl ${fmtNum(delay)}`);
     return asm.length - start;
   };
 
   const order = loopOrder(enc.loop.length).filter((i) => enc.loop[i].runs.length > 0);
   const entryStart = asm.length;
-  const entryCost = entryStart + emitStep('entry0', enc.entry, delayUntilNext(enc.loop, params.delays, 0));
+  const entryCost = entryStart + emitStep('entry0', body(enc.entry), delayUntilNext(enc.loop, params.delays, 0), params.toggle);
   if (order.length === 0) {
     // Nothing changes after the first frame: idle forever.
     asm.label('idle');
@@ -189,10 +257,28 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
     asm.emit(`op add dl dl ${fmtNum(total)}`);
     asm.jump('idle', 'always');
   } else {
-    for (const i of order) {
+    const planned = order.map((i) => {
+      const items = body(enc.loop[i]);
       const budgetMs = delayUntilNext(enc.loop, params.delays, i);
-      steps.push({ cost: emitStep(`step${i}`, enc.loop[i], budgetMs), budgetMs });
+      return { i, items, budgetMs, slack: (params.stepBudget?.(budgetMs) ?? Infinity) - stepCost(items) };
+    });
+    // Check the switch in every step that has room for it, so busy workers don't need more processors, and force a check
+    // at least every MAX_TOGGLE_GAP_MS so the picture stops soon after switching off (the planner splits regions if needed).
+    const checks = planned.map((p) => params.toggle && p.slack >= TOGGLE_CHECK_COST);
+    if (params.toggle) {
+      if (!checks.includes(true)) checks[planned.reduce((best, p, k) => (p.slack > planned[best].slack ? k : best), 0)] = true;
+      // Loop order is frames 1..N-1 then the wrap to frame 0, so step times increase; walk one full cycle.
+      const time = (k: number) => (planned[k].i === 0 ? total : cum[planned[k].i]);
+      const first = checks.indexOf(true);
+      let last = time(first);
+      for (let s = 1; s < planned.length; s++) {
+        const k = (first + s) % planned.length;
+        const t = time(k) + (first + s >= planned.length ? total : 0);
+        if (!checks[k] && t - last >= MAX_TOGGLE_GAP_MS) checks[k] = true;
+        if (checks[k]) last = t;
+      }
     }
+    planned.forEach((p, k) => steps.push({ cost: emitStep(`step${p.i}`, p.items, p.budgetMs, checks[k]), budgetMs: p.budgetMs }));
     asm.jump(`step${order[0]}`, 'always');
   }
 
@@ -201,6 +287,7 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
     asm.emit(`op add dl dl ${fmtNum(cum[e])}`);
     asm.jump(`step${e}`, 'always');
   }
+  emitPaused(asm, params);
 
   const lines = asm.build();
   return {
@@ -357,6 +444,7 @@ export function generateRom(cell: DisplayCell, enc: RegionEncoding, params: Code
   asm.emit('op add dl dl d');
   asm.label('wait');
   asm.jump('wait', 'lessThan', '@time', 'dl');
+  if (params.toggle) emitToggleCheck(asm, params);
   asm.jump('loop', 'always');
 
   asm.label('end');
@@ -369,13 +457,15 @@ export function generateRom(cell: DisplayCell, enc: RegionEncoding, params: Code
     asm.emit(`op add dl dl ${cum[e]}`);
     asm.jump('loop', 'always');
   }
+  emitPaused(asm, params);
 
   const steps: StepCost[] = [];
+  const checkCost = params.toggle ? TOGGLE_CHECK_COST : 0;
   const frameCost = (f: FrameCommands): number => {
     let rects = 0;
     for (const run of f.runs) rects += run.rects.length;
     const cmds = rects + f.runs.length;
-    return rects * ROM_COST_RECT + f.runs.length * ROM_COST_COLOR + ROM_COST_FRAME + Math.ceil(cmds / batch) * ROM_COST_FLUSH;
+    return rects * ROM_COST_RECT + f.runs.length * ROM_COST_COLOR + ROM_COST_FRAME + checkCost + Math.ceil(cmds / batch) * ROM_COST_FLUSH;
   };
   for (const i of loopOrder(enc.loop.length)) steps.push({ cost: frameCost(enc.loop[i]), budgetMs: delays[i] });
   const lines = asm.build();

@@ -196,6 +196,12 @@ export function OptionsForm({ options: o, source, onChange }: Props) {
             onChange={(v) => set('realtime', v)}
             hint="Adds processors until every frame is drawn on time. Off = fewest processors, but playback may be slower."
           />
+          <Toggle
+            label="In-game on/off switch"
+            value={o.toggle}
+            onChange={(v) => set('toggle', v)}
+            hint="Adds a switch by the display (plus a small processor) to turn the animation off and on. Costs very little."
+          />
         </fieldset>
       </div>
 
