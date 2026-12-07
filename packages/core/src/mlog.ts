@@ -60,6 +60,8 @@ export interface WorkerProgram {
   lines: number;
   /** Instructions executed per animation loop (excluding waiting and start-up). */
   loopCost: number;
+  /** Instructions for the start-up: prelude plus drawing the first frame in full. */
+  entryCost: number;
   /** Cost of every non-empty loop step. */
   steps: StepCost[];
 }
@@ -178,7 +180,8 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
   };
 
   const order = loopOrder(enc.loop.length).filter((i) => enc.loop[i].runs.length > 0);
-  emitStep('entry0', enc.entry, delayUntilNext(enc.loop, params.delays, 0));
+  const entryStart = asm.length;
+  const entryCost = entryStart + emitStep('entry0', enc.entry, delayUntilNext(enc.loop, params.delays, 0));
   if (order.length === 0) {
     // Nothing changes after the first frame: idle forever.
     asm.label('idle');
@@ -204,6 +207,7 @@ export function generateUnrolled(cell: DisplayCell, enc: RegionEncoding, params:
     code: lines.join('\n'),
     lines: lines.length,
     loopCost: steps.reduce((a, s) => a + s.cost, 0) + 1,
+    entryCost,
     steps,
   };
 }
@@ -287,7 +291,7 @@ export function generateRom(cell: DisplayCell, enc: RegionEncoding, params: Code
   const stream = buildRomStream(cell, enc, { ...params, delays });
   const { literal, utfLength } = encodeRomString(stream.chars);
   if (utfLength > MAX_STRING_LITERAL_UTF) {
-    return { code: '', lines: Infinity, loopCost: Infinity, steps: [], utfLength };
+    return { code: '', lines: Infinity, loopCost: Infinity, entryCost: Infinity, steps: [], utfLength };
   }
   const disp = displayVar(params);
   const cum = cumulative(delays);
@@ -367,19 +371,19 @@ export function generateRom(cell: DisplayCell, enc: RegionEncoding, params: Code
   }
 
   const steps: StepCost[] = [];
-  for (const i of loopOrder(enc.loop.length)) {
-    const f = enc.loop[i];
+  const frameCost = (f: FrameCommands): number => {
     let rects = 0;
     for (const run of f.runs) rects += run.rects.length;
     const cmds = rects + f.runs.length;
-    const cost = rects * ROM_COST_RECT + f.runs.length * ROM_COST_COLOR + ROM_COST_FRAME + Math.ceil(cmds / batch) * ROM_COST_FLUSH;
-    steps.push({ cost, budgetMs: delays[i] });
-  }
+    return rects * ROM_COST_RECT + f.runs.length * ROM_COST_COLOR + ROM_COST_FRAME + Math.ceil(cmds / batch) * ROM_COST_FLUSH;
+  };
+  for (const i of loopOrder(enc.loop.length)) steps.push({ cost: frameCost(enc.loop[i]), budgetMs: delays[i] });
   const lines = asm.build();
   return {
     code: lines.join('\n'),
     lines: lines.length,
     loopCost: steps.reduce((a, s) => a + s.cost, 0) + 3,
+    entryCost: (params.world ? 5 : 0) + 6 + entries.length + frameCost(enc.entry),
     steps,
     utfLength,
   };

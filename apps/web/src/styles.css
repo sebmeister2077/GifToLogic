@@ -97,6 +97,19 @@ progress {
   accent-color: var(--accent);
 }
 
+.source-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  margin-top: 0.5rem;
+  border: 1px solid var(--border);
+  background: #6e7080;
+}
+
+.source-preview.pixelated {
+  image-rendering: pixelated;
+}
+
 .options-form {
   display: flex;
   flex-direction: column;

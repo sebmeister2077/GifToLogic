@@ -38,12 +38,11 @@ try {
   const input = workerData as WorkerInput;
   const result = convert(input.frames, input.options, (stage, fraction) => post({ type: 'progress', stage, fraction }));
 
-  // Simulate two loops at real processor speed; the second loop shows steady-state playback.
+  // Sample one loop once the start-up draw is done (at least one loop in, so the preview shows steady-state playback).
   post({ type: 'progress', stage: 'preview', fraction: 0 });
-  const n = result.build.delays.length;
-  const sim = simulate(result.build, { loops: 2 });
-  const frames = sim.frames.slice(n);
-  const accuracy = sim.accuracy.slice(n);
+  const loopMs = result.stats.loopMs;
+  const sim = simulate(result.build, { loops: 1, warmupMs: Math.max(loopMs, result.stats.startupMs * 1.1 + 100) });
+  const { frames, accuracy } = sim;
   const { imageWidth: w, imageHeight: h } = result.build.geometry;
   const rgb = new Uint8Array(frames.length * w * h * 3);
   frames.forEach((f, k) => {

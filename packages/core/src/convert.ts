@@ -42,6 +42,8 @@ export interface ConvertStats {
   targetFps: number;
   /** Estimated playback speed if the slowest processor is the bottleneck. */
   estimatedFps: number;
+  /** Time until every processor has drawn the first frame in full after being placed. */
+  startupMs: number;
   realtime: boolean;
   batchSize: number;
   buildCost: Record<string, number>;
@@ -252,6 +254,7 @@ export function convert(frameSet: FrameSet, optionsInput: unknown, onProgress?: 
       loopMs,
       targetFps: (indexed.length / loopMs) * 1000,
       estimatedFps: (indexed.length / effectiveLoopMs) * 1000,
+      startupMs: Math.max(...workers.map((w) => (w.program.entryCost / ips) * 1000)),
       realtime: keepsUp,
       batchSize,
       buildCost,
@@ -298,8 +301,12 @@ export interface SimulationResult {
 /**
  * Runs the generated processors in the VM for `loops` animation loops and samples every frame.
  * `fast` gives every processor a huge instruction budget to check correctness independently of timing.
+ * `warmupMs` runs that long (rounded up to whole loops) before sampling, e.g. to skip the first full draw.
  */
-export function simulate(build: BuildArtifacts, opts: { loops?: number; fast?: boolean; startTimeMs?: number } = {}): SimulationResult {
+export function simulate(
+  build: BuildArtifacts,
+  opts: { loops?: number; fast?: boolean; startTimeMs?: number; warmupMs?: number } = {},
+): SimulationResult {
   const { options, geometry } = build;
   const vm = new Vm(options.gameVersion);
   const spec = PROCESSORS[options.processor];
@@ -328,10 +335,11 @@ export function simulate(build: BuildArtifacts, opts: { loops?: number; fast?: b
   for (const d of build.delays) cum.push(cum[cum.length - 1] + d);
   const total = cum[cum.length - 1];
   const loopStart = Math.floor((opts.startTimeMs ?? 0) / total) * total;
+  const skipLoops = Math.ceil((opts.warmupMs ?? 0) / total);
 
   const frames: Int32Array[] = [];
   const accuracy: number[] = [];
-  for (let loop = 0; loop < loops; loop++) {
+  for (let loop = skipLoops; loop < skipLoops + loops; loop++) {
     for (let k = 0; k < build.delays.length; k++) {
       const frameEndMs = loopStart + loop * total + cum[k + 1];
       if (frameEndMs <= (opts.startTimeMs ?? 0)) continue;

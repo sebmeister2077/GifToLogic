@@ -98,15 +98,22 @@ describe('server', () => {
     expect(status.warnings.some((w: string) => w.startsWith('Only the first 4 of 6 frames'))).toBe(true);
   });
 
-  it('converts a still PNG', async () => {
-    const png = await sharp({ create: { width: 30, height: 20, channels: 4, background: { r: 200, g: 50, b: 50, alpha: 1 } } })
+  it('converts a still PNG and previews it once the first draw has finished', async () => {
+    const w = 30;
+    const h = 20;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < w * h; i++) raw.set([(i % w) * 8, Math.floor(i / w) * 12, 50], i * 3);
+    const png = await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
       .png()
       .toBuffer();
     const up = await upload(png, 'still.png');
     expect(up.json().info.kind).toBe('still');
-    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 8 });
+    const { status } = await runJob(up.json().uploadId, { displayType: 'logic-display', pixelScale: 4, resample: 'nearest' });
     expect(status.status).toBe('done');
     expect(status.stats.frames).toBe(1);
+    // The first draw takes longer than two 100ms loops, which is all the preview used to simulate.
+    expect(status.stats.startupMs).toBeGreaterThan(300);
+    expect(status.stats.simulatedAccuracy).toBe(1);
   });
 
   it('samples videos with ffmpeg at the requested fps', async () => {

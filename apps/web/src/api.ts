@@ -36,6 +36,7 @@ export interface JobStats {
   loopMs: number;
   targetFps: number;
   estimatedFps: number;
+  startupMs: number;
   realtime: boolean;
   batchSize: number;
   buildCost: Record<string, number>;

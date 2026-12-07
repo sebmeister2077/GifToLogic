@@ -5,6 +5,7 @@ import * as api from './api';
 import type { JobResult, JobStatus, PreviewData, UploadResponse } from './api';
 import { OptionsForm } from './components/OptionsForm';
 import { Preview } from './components/Preview';
+import { SourcePreview } from './components/SourcePreview';
 
 const STORAGE_KEY = 'giftologic-options';
 // Most players are on v8; the API default stays v7 for older clients.
@@ -194,6 +195,7 @@ export function App() {
               {info.fps ? ` · ${info.fps} fps` : ''}
             </p>
           )}
+          {file && <SourcePreview file={file} info={info} />}
         </section>
 
         <section className="panel">
@@ -245,6 +247,8 @@ export function App() {
                     {result.stats.estimatedFps.toFixed(1)} fps of {result.stats.targetFps.toFixed(1)} target
                     {result.stats.realtime ? ' ✓' : ' (lags)'}
                   </dd>
+                  <dt>First full picture</dt>
+                  <dd>≈ {(result.stats.startupMs / 1000).toFixed(1)} s after placing</dd>
                   <dt>Simulated accuracy</dt>
                   <dd>{(result.stats.simulatedAccuracy * 100).toFixed(1)}%</dd>
                   <dt>Colours</dt>
