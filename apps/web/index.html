@@ -3,12 +3,61 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Convert GIFs and videos into Mindustry logic display schematics." />
+    <title>GifToLogic – GIF &amp; video to Mindustry logic display schematic</title>
+    <meta
+      name="description"
+      content="Free online converter that turns GIFs, videos and images into Mindustry schematics of logic displays and processors that play the animation in-game. Supports v7 and v8, previews the result, and exports a schematic or .msch file."
+    />
+    <meta name="theme-color" content="#1e1e24" />
+    <link rel="canonical" href="https://gif-to-logic.vercel.app/" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%232a2a33'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%23ffd37f'/%3E%3C/svg%3E" />
-    <title>GifToLogic – animations for Mindustry logic displays</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GifToLogic" />
+    <meta property="og:url" content="https://gif-to-logic.vercel.app/" />
+    <meta property="og:title" content="GifToLogic – play GIFs and videos on Mindustry logic displays" />
+    <meta
+      property="og:description"
+      content="Convert a GIF, video or picture into a Mindustry schematic of logic displays and processors. Preview it, then paste it into the game."
+    />
+    <meta property="og:image" content="https://gif-to-logic.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="GifToLogic: GIFs and videos on Mindustry logic displays" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GifToLogic – play GIFs and videos on Mindustry logic displays" />
+    <meta
+      name="twitter:description"
+      content="Convert a GIF, video or picture into a Mindustry schematic of logic displays and processors. Preview it, then paste it into the game."
+    />
+    <meta name="twitter:image" content="https://gif-to-logic.vercel.app/og-image.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "GifToLogic",
+        "url": "https://gif-to-logic.vercel.app/",
+        "description": "Converts GIFs, videos and images into Mindustry schematics of logic displays and processors that play the animation in-game.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any (web browser)",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "sameAs": ["https://github.com/sebmeister2077/GifToLogic"]
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <noscript>
+        <h1>GifToLogic</h1>
+        <p>
+          GifToLogic turns GIFs, videos and pictures into Mindustry schematics of logic displays and processors that play the animation in-game, on
+          Mindustry v7 and v8. Upload a file, tune the look and build cost, preview the result and copy the schematic. JavaScript is required to use
+          the converter.
+        </p>
+      </noscript>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

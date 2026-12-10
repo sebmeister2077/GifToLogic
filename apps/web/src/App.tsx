@@ -4,6 +4,7 @@ import { defaultOptions as coreDefaults, convertOptionsSchema } from '@giftologi
 import * as api from './api';
 import type { JobResult, JobStatus, PreviewData, UploadResponse } from './api';
 import { OptionsForm } from './components/OptionsForm';
+import { About, REPO_URL } from './components/About';
 import { Preview } from './components/Preview';
 import { SourcePreview } from './components/SourcePreview';
 
@@ -218,7 +219,11 @@ export function App() {
     <div className="app">
       <header>
         <h1>GifToLogic</h1>
-        <p>Turn GIFs and videos into Mindustry logic display schematics.</p>
+        <p className="tagline">Turn GIFs, videos and pictures into Mindustry logic display schematics that play the animation in-game.</p>
+        <p className="intro">
+          Upload a file, tune the look and the build cost, and preview exactly what the display will show. Then paste the schematic into Mindustry v7
+          or v8. It's free, needs no account, and the schematic uses only vanilla blocks.
+        </p>
         <span className={`server ${server}`}>
           {server === 'waking' ? 'Waking up the server… (can take ~1 min)' : server === 'online' ? 'Server online' : 'Server unreachable'}
         </span>
@@ -352,10 +357,13 @@ export function App() {
             </div>
           </section>
         )}
+
+        <About />
       </main>
 
       <footer>
-        <a href="https://github.com/sebmeister2077/GifToLogic">GitHub</a> · Uploads are deleted after a few minutes.
+        <a href={REPO_URL}>GitHub</a> · <a href={`${REPO_URL}/releases`}>In-game mod</a> · Uploads are deleted after a few minutes. Not affiliated
+        with Anuken or Mindustry.
       </footer>
     </div>
   );

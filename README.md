@@ -60,7 +60,9 @@ Rough guide: at 10 fps a **micro** processor can draw about 10 rectangles per fr
 
 ### Web
 
-Open the deployed site and drop a file. Pick a **Quick start** preset, adjust the basic settings (advanced ones are collapsed; see the [settings guide](docs/settings.md)), then click **Convert**. Use **Copy schematic**, then in Mindustry go to *Schematics → Import schematic → Import from clipboard*.
+Open **<https://gif-to-logic.vercel.app>** and drop a file. Pick a **Quick start** preset, adjust the basic settings (advanced ones are collapsed; see the [settings guide](docs/settings.md)), then click **Convert**. Use **Copy schematic**, then in Mindustry go to *Schematics → Import schematic → Import from clipboard*.
+
+The site is set up for search engines in [`apps/web/index.html`](apps/web/index.html) (description, canonical URL, Open Graph/Twitter cards, JSON-LD) and [`apps/web/public`](apps/web/public) (`robots.txt`, `sitemap.xml`, `og-image.png`). If the domain changes, update the URLs there, in `SITE_URL` in [`About.tsx`](apps/web/src/components/About.tsx), and `WEBSITE` in [`mod/scripts/dialog.js`](mod/scripts/dialog.js).
 
 ### Mod
 

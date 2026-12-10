@@ -6,7 +6,7 @@ Values you will collect along the way:
 | Value | Example | Comes from |
 | --- | --- | --- |
 | `API_URL` | `https://giftologic-server.onrender.com` | Step 1 (Render) |
-| `SITE_URL` | `https://giftologic.vercel.app` | Step 3 (Vercel) |
+| `SITE_URL` | `https://gif-to-logic.vercel.app` (current) | Step 3 (Vercel) |
 
 > The code is already committed and pushed to `origin/master`. Render and Vercel both deploy from that branch.
 > Push again whenever a step below changes a file in the repo.
@@ -147,7 +147,8 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
 
 | File | Change |
 | --- | --- |
-| [`README.md`](../README.md) line 61 | Replace "Open the deployed site" with a link to `SITE_URL`. |
+| [`README.md`](../README.md) *Web* section | Already links `https://gif-to-logic.vercel.app`. If the domain changes, update it there, in `apps/web/index.html`, `apps/web/public/robots.txt` and `sitemap.xml`, `SITE_URL` in `apps/web/src/components/About.tsx`, and `WEBSITE` in `mod/scripts/dialog.js`. |
+| Google Search Console (optional) | Add the site at <https://search.google.com/search-console> (URL-prefix property; Vercel lets you verify with an HTML file in `apps/web/public`), then submit `https://gif-to-logic.vercel.app/sitemap.xml`. |
 | [`docs/implementation-plan.md`](./implementation-plan.md) → *Open items* | Tick off what you finished, and add any issues found in step 7. |
 | `mod/mod.json` | Bump `version` for each new mod release. |
 

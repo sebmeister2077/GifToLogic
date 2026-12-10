@@ -37,6 +37,55 @@ header p {
   color: var(--muted);
 }
 
+header .tagline {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+
+header .intro {
+  max-width: 70ch;
+  margin-bottom: 0.75rem;
+}
+
+.about {
+  line-height: 1.5;
+}
+
+.about h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.about p,
+.about ol {
+  margin: 0;
+  max-width: 85ch;
+}
+
+.about ol {
+  padding-left: 1.3rem;
+}
+
+.about li + li {
+  margin-top: 0.35rem;
+}
+
+.about a,
+.faq a {
+  color: var(--accent);
+}
+
+.faq dt {
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+
+.faq dd {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  max-width: 85ch;
+}
+
 .server {
   font-size: 0.85rem;
   padding: 0.15rem 0.5rem;

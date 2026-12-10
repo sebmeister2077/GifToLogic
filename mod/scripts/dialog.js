@@ -5,6 +5,8 @@ const VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "mkv"];
 const OPTIONS_KEY = "giftologic-options";
 /** Name shown on buttons and dialog titles. */
 const UI_NAME = "Gif To Logic";
+/** Web version: same converter, with a live preview of the result. */
+const WEBSITE = "https://gif-to-logic.vercel.app";
 
 const isV8 = Version.build >= 147 || Version.build <= 0;
 
@@ -434,15 +436,24 @@ function createDialog() {
 		"[accent]Turns a GIF, video or picture into a schematic that plays it on logic displays.[]\n" +
 		"[lightgray]Pick a file and a preset, then press Convert. The file is sent to the " + UI_NAME + " server, which works out " +
 		"the displays and processors needed. The schematic is saved to your schematics and, in a game, is ready to place. " +
-		"By default it includes a switch to turn the animation off and on."
+		"By default it includes a switch to turn the animation off and on.\n" +
+		"To try settings with a live preview, use the website: " + WEBSITE.replace("https://", "")
 	).wrap().width(560).padBottom(8).row();
 
-	dialog.cont.button("Select file", Icon.upload, () => chooseFile((fi) => {
-		state.file = fi;
-		state.status = "Selected " + fi.name() + " (" + Math.round(fi.length() / 1024) + " KB)";
-		// Frame-rate settings depend on the file type.
-		if (state.rebuild) state.rebuild();
-	})).size(240, 50).disabled(() => state.busy).row();
+	dialog.cont.table(cons((row) => {
+		row.button("Select file", Icon.upload, () => chooseFile((fi) => {
+			state.file = fi;
+			state.status = "Selected " + fi.name() + " (" + Math.round(fi.length() / 1024) + " KB)";
+			// Frame-rate settings depend on the file type.
+			if (state.rebuild) state.rebuild();
+		})).size(240, 50).disabled(() => state.busy);
+		row.button("Open website", Icon.link, () => {
+			if (!Core.app.openURI(WEBSITE)) {
+				Core.app.setClipboardText(WEBSITE);
+				Vars.ui.showInfoFade("Copied " + WEBSITE);
+			}
+		}).size(240, 50).padLeft(8);
+	})).row();
 
 	dialog.cont.pane(cons((pane) => buildOptions(pane))).maxHeight(Core.graphics.getHeight() * 0.5).growX().padTop(8).row();
 
