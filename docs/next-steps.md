@@ -10,6 +10,8 @@ Values you will collect along the way:
 
 > The code is already committed and pushed to `origin/master`. Render and Vercel both deploy from that branch.
 > Push again whenever a step below changes a file in the repo.
+>
+> **Already deployed?** The server must be redeployed after pushing (Render does it automatically from `master`). The mod's **Cancel** button and the in-game on/off switch need the new server; an older server still converts, but ignores cancels and leaves the switch out.
 
 ---
 
@@ -101,25 +103,28 @@ The mod is not affected by this setting: it sends no `Origin` header and is alwa
 ```powershell
 node mod/package.mjs --install
 ```
-- This creates `mod/build/GifToLogic.zip` and copies it into `%APPDATA%\Mindustry\mods`.
+- This creates `mod/build/GifToLogic.zip` and copies it into every Mindustry mods folder it finds: Steam's `steamapps\common\Mindustry\saves\mods` and `%APPDATA%\Mindustry\mods`. Set `MINDUSTRY_MODS_DIR` to use one specific folder.
 - In PowerShell, `npm run package:mod -- --install` drops the `--install` flag, so call `node` directly.
-- For the Steam version, check that the mods folder matches: *Mods → Open folder* in-game.
+- If unsure which folder the game uses, check *Mods → Open folder* in-game.
+- Remove any older GifToLogic zip (e.g. `sebmeister2077GifToLogic.zip`, version 1.0-alpha). It has the same mod name and asks for UI Lib.
 
 ## 7. Test in Mindustry
 
 Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate install).
 
-1. Start the game, open **Mods**, and confirm **GifToLogic** is enabled. A **GifToLogic** button should appear in the main menu and in the Schematics dialog.
+1. Start the game, open **Mods**, and confirm **GifToLogic** is enabled. A **Gif To Logic** button should appear in the main menu and in the Schematics dialog.
 2. **Mod flow:**
    - open the dialog;
    - check the server field shows `API_URL`;
    - select a GIF and click **Convert**;
-   - the status should go *Uploading → Converting… % → Saved*, and an info box shows the stats.
+   - the progress bar should go *Contacting server → Uploading → stages with % → Downloading schematic*, then an info box shows the stats and the schematic is saved;
+   - convert again and press **Cancel** halfway: the bar disappears, the status says *Conversion cancelled.*, and **Convert** works again.
 3. **Placement and playback.** Open a sandbox map (the custom game *Sandbox* rule gives free resources) and place the schematic. Check that:
    - all blocks are placed and every processor is linked to the display (tap a processor and look for the link line);
    - the animation plays at the expected speed and loops cleanly, with no flash at the loop point;
    - there is no tearing between strips (workers in sync);
-   - on v7 with many processors, there is no flicker (display queue overflow).
+   - on v7 with many processors, there is no flicker (display queue overflow);
+   - flipping the switch below the display freezes the picture within about a second, and flipping it back restarts the animation in sync.
 4. **Website flow:** Schematics → **Import schematic → Import from clipboard** with the string from step 5. Place it the same way.
 5. **Edge cases:**
    - save and reload the world with a keyframe interval set (e.g. 10): the display should recover;
@@ -157,5 +162,6 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
 | Site shows *Server unreachable* and the console shows a CORS error | `ALLOWED_ORIGINS` doesn't exactly match `SITE_URL` (step 4). |
 | Site still calls `localhost:8787` | `VITE_API_URL` was missing at build time: set it (step 3) and redeploy. |
 | Mod: "Could not reach the server" | The server is asleep (wait a minute and retry), or the server URL in the dialog is wrong. |
+| Mod crashes the game | Read the newest file in `%APPDATA%\Mindustry\crashes` (or `last_log.txt` in the game's `saves` folder). On v8, check that the mod doesn't call a Java method that shares its name with a public field (Rhino picks the field, e.g. `HttpRequest.timeout`), and that the API still exists. |
 | Conversion "took longer than 180s" | Lower the resolution, frames or colours, or raise `JOB_TIMEOUT_SECONDS` on Render. |
 | Render instance restarts during big jobs | It ran out of memory (512 MB on the free tier): lower `MAX_TOTAL_PIXELS` or use a paid instance. |

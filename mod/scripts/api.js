@@ -30,9 +30,11 @@ function errorText(e) {
 	return String(msg);
 }
 
+// Newer Rhino resolves `req.timeout(...)` / `req.content(...)` to HttpRequest's public fields of the same name, so set the
+// fields directly; they exist in v7 and v8.
 function handle(req, onDone, onError) {
-	req.timeout(TIMEOUT_MS)
-		.error((e) => onError(errorText(e)))
+	req.timeout = TIMEOUT_MS;
+	req.error((e) => onError(errorText(e)))
 		.submit((res) => {
 			let parsed;
 			try {
@@ -50,28 +52,22 @@ function getJson(path, onDone, onError) {
 }
 
 function postJson(path, body, onDone, onError) {
-	handle(
-		Http.post(serverUrl() + path)
-			.header("Content-Type", "application/json")
-			.content(JSON.stringify(body)),
-		onDone,
-		onError
-	);
+	const req = Http.post(serverUrl() + path).header("Content-Type", "application/json");
+	req.content = JSON.stringify(body);
+	handle(req, onDone, onError);
 }
 
 /** Uploads a file (Fi) as the raw request body. */
 function upload(fi, onDone, onError) {
 	const bytes = fi.readBytes();
-	const stream = new java.io.ByteArrayInputStream(bytes);
 	const req = Http.post(serverUrl() + "/api/uploads")
 		.header("Content-Type", "application/octet-stream")
 		.header("X-Filename", java.net.URLEncoder.encode(fi.name(), "UTF-8"));
-	// v7's Arc takes (stream, length); v8's takes only the stream.
+	req.contentStream = new java.io.ByteArrayInputStream(bytes);
+	// Only v7's Arc has contentLength.
 	try {
-		req.content(stream, bytes.length);
-	} catch (e) {
-		req.content(stream);
-	}
+		req.contentLength = bytes.length;
+	} catch (ignored) {}
 	handle(req, onDone, onError);
 }
 
@@ -84,5 +80,6 @@ module.exports = {
 	createJob: (uploadId, options, onDone, onError) =>
 		postJson("/api/jobs", { uploadId: uploadId, options: options }, onDone, onError),
 	job: (id, onDone, onError) => getJson("/api/jobs/" + id, onDone, onError),
+	cancel: (id, onDone, onError) => postJson("/api/jobs/" + id + "/cancel", {}, onDone, onError),
 	result: (id, onDone, onError) => getJson("/api/jobs/" + id + "/result", onDone, onError),
 };

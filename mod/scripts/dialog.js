@@ -79,6 +79,21 @@ const state = {
 	file: null,
 	busy: false,
 	status: "",
+	/** Shown on the progress bar while busy. */
+	stage: "",
+	progress: 0,
+	jobId: null,
+	/** Bumped by cancel so late callbacks of the cancelled run are ignored. */
+	run: 0,
+};
+
+const STAGE_LABELS = {
+	decode: "Decoding frames",
+	quantize: "Reducing colours",
+	plan: "Splitting work across processors",
+	layout: "Placing blocks",
+	write: "Writing schematic",
+	preview: "Checking playback",
 };
 
 function saveOptions() {
@@ -89,9 +104,17 @@ function setStatus(text) {
 	Core.app.post(() => (state.status = text));
 }
 
+function setStage(text, progress) {
+	Core.app.post(() => {
+		state.stage = text;
+		state.progress = progress;
+	});
+}
+
 function fail(message) {
 	Core.app.post(() => {
 		state.busy = false;
+		state.jobId = null;
 		state.status = "[scarlet]" + message;
 	});
 }
@@ -101,6 +124,7 @@ function importSchematic(dialog, result) {
 	schem.tags.put("name", result.name);
 	Vars.schematics.add(schem);
 	state.busy = false;
+	state.jobId = null;
 	state.status = "[accent]Saved \"" + result.name + "\" to your schematics.";
 	const stats = result.stats;
 	let summary = stats.processors + " " + stats.processorType + "s, " + stats.schematicWidth + "x" + stats.schematicHeight + " tiles, " +
@@ -115,41 +139,85 @@ function importSchematic(dialog, result) {
 	Vars.ui.showInfo("[accent]" + UI_NAME + "[]\n\n" + summary);
 }
 
-function poll(dialog, jobId) {
-	Timer.schedule(() => {
-		api.job(jobId, (job) => {
+/**
+ * Wraps a callback of conversion `run` so a script error shows up as a status message instead of crashing the game,
+ * and callbacks arriving after a cancel are ignored.
+ */
+function guard(run, fn) {
+	return function () {
+		if (run != state.run) return;
+		try {
+			fn.apply(null, arguments);
+		} catch (e) {
+			fail("Error: " + e);
+		}
+	};
+}
+
+function failIn(run) {
+	return (message) => {
+		if (run == state.run) fail(message);
+	};
+}
+
+function poll(dialog, jobId, run) {
+	Timer.schedule(guard(run, () => {
+		api.job(jobId, guard(run, (job) => {
 			if (job.status == "done") {
-				setStatus("Downloading schematic...");
-				api.result(jobId, (result) => Core.app.post(() => {
+				setStage("Downloading schematic", 1);
+				api.result(jobId, guard(run, (result) => Core.app.post(() => {
+					if (run != state.run) return;
 					try {
 						importSchematic(dialog, result);
 					} catch (e) {
 						fail("Could not import the schematic: " + e);
 					}
-				}), fail);
+				})), failIn(run));
 			} else if (job.status == "error" || job.status == "cancelled") {
 				fail(job.error || (job.status == "cancelled" ? "Conversion cancelled." : "Conversion failed."));
 			} else {
-				const stage = job.status == "queued" ? "Queued (position " + job.queuePosition + ")" : job.stage;
-				setStatus(stage + "... " + Math.round(job.progress * 100) + "%");
-				poll(dialog, jobId);
+				const stage = job.status == "queued" ? "Waiting in queue (position " + job.queuePosition + ")" : STAGE_LABELS[job.stage] || job.stage;
+				setStage(stage + "  " + Math.round(job.progress * 100) + "%", job.progress);
+				poll(dialog, jobId, run);
 			}
-		}, fail);
-	}, 1);
+		}), failIn(run));
+	}), 1);
 }
 
 function convert(dialog) {
 	if (state.file == null || state.busy) return;
+	const run = ++state.run;
 	state.busy = true;
-	state.status = "Contacting server...";
+	state.status = "";
+	state.stage = "Contacting server (it may take a minute to wake up)";
+	state.progress = 0;
 	const options = Object.assign({}, state.options, { name: state.file.nameWithoutExtension() });
-	api.health(() => {
-		setStatus("Uploading " + state.file.name() + "...");
-		api.upload(state.file, (up) => {
-			setStatus("Converting...");
-			api.createJob(up.uploadId, options, (job) => poll(dialog, job.id), fail);
-		}, fail);
-	}, fail);
+	const onError = failIn(run);
+	guard(run, () => api.health(guard(run, () => {
+		setStage("Uploading " + state.file.name(), 0);
+		api.upload(state.file, guard(run, (up) => {
+			setStage("Starting conversion", 0);
+			api.createJob(up.uploadId, options, (job) => Core.app.post(() => {
+				// Cancelled while the job was being created: stop it on the server too.
+				if (run != state.run) {
+					api.cancel(job.id, () => {}, () => {});
+					return;
+				}
+				state.jobId = job.id;
+				poll(dialog, job.id, run);
+			}), onError);
+		}), onError);
+	}), onError))();
+}
+
+function cancel() {
+	if (!state.busy) return;
+	state.run++;
+	state.busy = false;
+	// The server stops decoding/converting; an upload that is still running just finishes and is ignored.
+	if (state.jobId != null) api.cancel(state.jobId, () => {}, () => {});
+	state.jobId = null;
+	state.status = "Conversion cancelled.";
 }
 
 /** Row of toggle buttons bound to an option. */
@@ -349,23 +417,45 @@ function chooseFile(onFile) {
 	}
 }
 
+function progressBar() {
+	const func = Packages.arc.func;
+	return new Bar(
+		new func.Prov({ get: () => state.stage }),
+		new func.Prov({ get: () => Packages.mindustry.graphics.Pal.accent }),
+		new func.Floatp({ get: () => state.progress })
+	);
+}
+
 function createDialog() {
 	const dialog = new BaseDialog(UI_NAME);
 	dialog.addCloseButton();
+
+	dialog.cont.add(
+		"[accent]Turns a GIF, video or picture into a schematic that plays it on logic displays.[]\n" +
+		"[lightgray]Pick a file and a preset, then press Convert. The file is sent to the " + UI_NAME + " server, which works out " +
+		"the displays and processors needed. The schematic is saved to your schematics and, in a game, is ready to place. " +
+		"By default it includes a switch to turn the animation off and on."
+	).wrap().width(560).padBottom(8).row();
 
 	dialog.cont.button("Select file", Icon.upload, () => chooseFile((fi) => {
 		state.file = fi;
 		state.status = "Selected " + fi.name() + " (" + Math.round(fi.length() / 1024) + " KB)";
 		// Frame-rate settings depend on the file type.
 		if (state.rebuild) state.rebuild();
-	})).size(240, 50).row();
+	})).size(240, 50).disabled(() => state.busy).row();
 
-	dialog.cont.pane(cons((pane) => buildOptions(pane))).maxHeight(Core.graphics.getHeight() * 0.55).growX().padTop(8).row();
+	dialog.cont.pane(cons((pane) => buildOptions(pane))).maxHeight(Core.graphics.getHeight() * 0.5).growX().padTop(8).row();
 
-	dialog.cont.label(() => state.status).wrap().width(560).padTop(8).row();
-	dialog.cont.add("[lightgray]Files are sent to the GifToLogic server, converted, and deleted after a few minutes.").wrap().width(560).padTop(4).row();
+	const bar = progressBar();
+	dialog.cont.add(bar).width(560).height(34).padTop(8).row();
+	const status = dialog.cont.label(() => state.status).wrap().width(560).padTop(8).get();
+	// Element.visible is a public field, which Rhino picks over the visible(...) method.
+	status.update(() => (bar.visible = state.busy));
+	dialog.cont.row();
+	dialog.cont.add("[lightgray]Files are sent to the " + UI_NAME + " server, converted, and deleted after a few minutes.").wrap().width(560).padTop(4).row();
 
 	dialog.buttons.button("Reset settings", Icon.refresh, () => resetOptions()).disabled(() => state.busy);
+	dialog.buttons.button("Cancel", Icon.cancel, () => cancel()).disabled(() => !state.busy);
 	dialog.buttons.button("Convert", Icon.export, () => convert(dialog))
 		.disabled(() => state.file == null || state.busy);
 
