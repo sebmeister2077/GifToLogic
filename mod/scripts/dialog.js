@@ -3,6 +3,8 @@ const api = require("giftologic/api");
 const EXTENSIONS = ["gif", "png", "apng", "webp", "jpg", "jpeg", "mp4", "webm", "mov", "mkv", "zip"];
 const VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "mkv"];
 const OPTIONS_KEY = "giftologic-options";
+/** Name shown on buttons and dialog titles. */
+const UI_NAME = "Gif To Logic";
 
 const isV8 = Version.build >= 147 || Version.build <= 0;
 
@@ -110,7 +112,7 @@ function importSchematic(dialog, result) {
 		Vars.ui.schematics.hide();
 		Vars.control.input.useSchematic(schem);
 	}
-	Vars.ui.showInfo("[accent]GifToLogic[]\n\n" + summary);
+	Vars.ui.showInfo("[accent]" + UI_NAME + "[]\n\n" + summary);
 }
 
 function poll(dialog, jobId) {
@@ -325,18 +327,38 @@ function resetOptions() {
 	if (state.rebuild) state.rebuild();
 }
 
+/** v8 replaced Platform.showMultiFileChooser with the FileChooser.open(...).submit(...) builder. */
+function newFileChooser() {
+	try {
+		const chooser = Packages.mindustry.ui.FileChooser;
+		// Rhino throws when reading a static member that doesn't exist (v146).
+		return typeof chooser.open == "function" ? chooser : null;
+	} catch (ignored) {
+		return null;
+	}
+}
+
+function chooseFile(onFile) {
+	const handler = (fi) => Core.app.post(() => onFile(fi));
+	const e = EXTENSIONS;
+	const chooser = newFileChooser();
+	if (chooser != null) {
+		chooser.open(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10]).submit(handler);
+	} else {
+		Vars.platform.showMultiFileChooser(handler, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10]);
+	}
+}
+
 function createDialog() {
-	const dialog = new BaseDialog("GifToLogic");
+	const dialog = new BaseDialog(UI_NAME);
 	dialog.addCloseButton();
 
-	dialog.cont.button("Select file", Icon.upload, () => {
-		Vars.platform.showMultiFileChooser((fi) => Core.app.post(() => {
-			state.file = fi;
-			state.status = "Selected " + fi.name() + " (" + Math.round(fi.length() / 1024) + " KB)";
-			// Frame-rate settings depend on the file type.
-			if (state.rebuild) state.rebuild();
-		}), EXTENSIONS[0], EXTENSIONS[1], EXTENSIONS[2], EXTENSIONS[3], EXTENSIONS[4], EXTENSIONS[5], EXTENSIONS[6], EXTENSIONS[7], EXTENSIONS[8], EXTENSIONS[9], EXTENSIONS[10]);
-	}).size(240, 50).row();
+	dialog.cont.button("Select file", Icon.upload, () => chooseFile((fi) => {
+		state.file = fi;
+		state.status = "Selected " + fi.name() + " (" + Math.round(fi.length() / 1024) + " KB)";
+		// Frame-rate settings depend on the file type.
+		if (state.rebuild) state.rebuild();
+	})).size(240, 50).row();
 
 	dialog.cont.pane(cons((pane) => buildOptions(pane))).maxHeight(Core.graphics.getHeight() * 0.55).growX().padTop(8).row();
 
@@ -350,4 +372,4 @@ function createDialog() {
 	return dialog;
 }
 
-module.exports = { createDialog: createDialog };
+module.exports = { createDialog: createDialog, UI_NAME: UI_NAME };

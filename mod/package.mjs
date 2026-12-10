@@ -1,5 +1,6 @@
 // Packages the Mindustry mod into mod/build/GifToLogic.zip.
-// Usage: npm run package:mod [-- --install]  (--install also copies it into the Mindustry mods folder)
+// Usage: npm run package:mod [-- --install]  (--install also copies it into every Mindustry mods folder found, Steam included;
+// set MINDUSTRY_MODS_DIR to pick one)
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -23,13 +24,32 @@ writeFileSync(out, zipSync(files, { level: 9 }));
 console.log(`Wrote ${out} (${Object.keys(files).length} files)`);
 
 if (process.argv.includes('--install')) {
-  const modsDir =
+  for (const modsDir of modsDirs()) {
+    mkdirSync(modsDir, { recursive: true });
+    copyFileSync(out, path.join(modsDir, 'GifToLogic.zip'));
+    console.log(`Installed to ${modsDir}`);
+  }
+}
+
+/**
+ * MINDUSTRY_MODS_DIR overrides everything. Otherwise every existing install is updated: Steam builds keep their data
+ * in steamapps/common/Mindustry/saves, standalone builds in the user data folder.
+ */
+function modsDirs() {
+  if (process.env.MINDUSTRY_MODS_DIR) return [process.env.MINDUSTRY_MODS_DIR];
+  const userData =
     process.platform === 'win32'
-      ? path.join(process.env.APPDATA ?? path.join(homedir(), 'AppData', 'Roaming'), 'Mindustry', 'mods')
+      ? path.join(process.env.APPDATA ?? path.join(homedir(), 'AppData', 'Roaming'), 'Mindustry')
       : process.platform === 'darwin'
-        ? path.join(homedir(), 'Library', 'Application Support', 'Mindustry', 'mods')
-        : path.join(process.env.XDG_DATA_HOME ?? path.join(homedir(), '.local', 'share'), 'Mindustry', 'mods');
-  if (!existsSync(modsDir)) mkdirSync(modsDir, { recursive: true });
-  copyFileSync(out, path.join(modsDir, 'GifToLogic.zip'));
-  console.log(`Installed to ${modsDir}`);
+        ? path.join(homedir(), 'Library', 'Application Support', 'Mindustry')
+        : path.join(process.env.XDG_DATA_HOME ?? path.join(homedir(), '.local', 'share'), 'Mindustry');
+  const steamRoots =
+    process.platform === 'win32'
+      ? [path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Steam')]
+      : process.platform === 'darwin'
+        ? [path.join(homedir(), 'Library', 'Application Support', 'Steam')]
+        : [path.join(homedir(), '.steam', 'steam'), path.join(homedir(), '.local', 'share', 'Steam')];
+  const steam = steamRoots.map((r) => path.join(r, 'steamapps', 'common', 'Mindustry', 'saves')).filter((d) => existsSync(d));
+  const dirs = [...steam, ...(existsSync(userData) || steam.length === 0 ? [userData] : [])];
+  return dirs.map((d) => path.join(d, 'mods'));
 }

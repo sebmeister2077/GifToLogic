@@ -8,6 +8,6 @@ function open() {
 }
 
 Events.on(ClientLoadEvent, () => {
-	Vars.ui.menufrag.addButton("GifToLogic", Icon.image, () => open());
-	Vars.ui.schematics.buttons.button("GifToLogic", Icon.image, () => open());
+	Vars.ui.menufrag.addButton(gifDialog.UI_NAME, Icon.image, () => open());
+	Vars.ui.schematics.buttons.button(gifDialog.UI_NAME, Icon.image, () => open());
 });
