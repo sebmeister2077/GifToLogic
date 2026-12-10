@@ -136,9 +136,11 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
 
 **Where:** GitHub → repository → **Releases → Draft a new release**
 
-1. Tag `v2.0.0` on `master`, and give it a title such as *GifToLogic 2.0*.
+1. Tag `v1.0.0` on `master`, and give it a title such as *GifToLogic 1.0.0*.
 2. Attach `mod/build/GifToLogic.zip`.
-3. In the notes, include the website link (`SITE_URL`) and the supported versions (v146+, v8).
+3. For the notes, paste [`release-notes-v1.0.0.md`](./release-notes-v1.0.0.md).
+   - If attaching the zip fails with *"Something went really wrong, and we can't process that file"*: rebuild it with `node mod/package.mjs`, wait until the draft has saved, and attach `mod\build\GifToLogic.zip` again (or try another browser or a private window without extensions).
+   - Or skip the browser: install the GitHub CLI (`winget install GitHub.cli`), run `gh auth login`, then `gh release create v1.0.0 mod/build/GifToLogic.zip --title "GifToLogic 1.0.0" --notes-file docs/release-notes-v1.0.0.md`.
 4. Optionally, add the topic `mindustry-mod` to the repository (**About → ⚙ → Topics**) so it can show up in the in-game mod browser. Check the [mod browser requirements](https://github.com/Anuken/MindustryMods) before relying on it, because `mod.json` lives in `mod/` rather than the repo root.
 
 ## 9. Update the docs
