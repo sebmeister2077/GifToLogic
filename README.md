@@ -8,6 +8,22 @@ Inspired by [pictologic](https://github.com/DeltaNedas/pictologic) (still images
 
 Design notes and research are in [`docs/`](docs/README.md).
 
+## Examples
+
+<p align="center">
+  <a href="apps/web/public/videoexample.mp4">
+    <img src="apps/web/public/videoexample.gif" alt="A video clip playing on two logic displays, driven by a large array of logic processors" width="540">
+  </a>
+  <br>
+  <sub>A video clip playing in-game on logic displays, with every frame drawn by the processors around them. <a href="apps/web/public/videoexample.mp4">Watch the full-quality MP4</a>.</sub>
+</p>
+
+| A single display | Four displays tiled into one picture |
+| :---: | :---: |
+| <img src="apps/web/public/ImageExample1.png" alt="The Mindustry logo on one large logic display, with its processors and on/off switch" width="400"> | <img src="apps/web/public/ImageExample2.png" alt="A Mindustry screenshot spread across a 2×2 grid of large logic displays" width="400"> |
+
+The processors sit around the displays; the small switch at the bottom (with its controller processor) turns the picture on and off.
+
 ## Parts
 
 | Part | Path | What it does |
@@ -72,6 +88,10 @@ The site is set up for search engines in [`apps/web/index.html`](apps/web/index.
 4. The server URL can be changed under **Show advanced settings** (default: `https://giftologic.onrender.com`).
 
 The mod is client-side only (`"hidden": true`), so it works on any server.
+
+<p align="center">
+  <img src="apps/web/public/ConversionScreen.png" alt="The Gif To Logic dialog in Mindustry, with Quick start presets, display type, size, pixel size, colours and max frames" width="700">
+</p>
 
 ## Development
 
