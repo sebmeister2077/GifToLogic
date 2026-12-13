@@ -165,7 +165,8 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
    - `POSTHOG_KEY` = the `phc_…` key;
    - `POSTHOG_HOST` = `https://eu.i.posthog.com` for an EU project. Leave it unset for US (`https://us.i.posthog.com`).
 5. **Save Changes**, wait for the redeploy, then convert something on the site. Within a minute, the event shows up in PostHog → **Activity** as `file_uploaded` and `conversion_finished`.
-   - If nothing arrives, check the Render logs for `PostHog capture failed`. The key and host region must match.
+   - If nothing arrives, check the Render logs. At startup the server logs `Usage analytics on: sending to <host> with key phc_…` or `Usage analytics off`. After a failed send, it logs `PostHog capture failed`. PostHog silently drops events whose key belongs to the other region, so check that `POSTHOG_HOST` matches the region in your PostHog URL (`eu.posthog.com` → `https://eu.i.posthog.com`).
+   - Opening the site sends nothing; only uploads and conversions do.
 6. Build the insights listed in [`analytics.md`](./analytics.md#useful-insights) (for example, conversions per day broken down by `client`) and pin them to a dashboard.
 
 The mod only reports its version (`client_version`) from the release that added the `X-Client` header. Older mods show up as `client = unknown`.

@@ -32,6 +32,13 @@ function jobView(job: Job, jobs: JobManager) {
 export async function buildApp(config: ServerConfig, ffmpegPath: string, analytics?: Analytics): Promise<AppContext> {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test', bodyLimit: 1024 * 1024 });
   const events = analytics ?? createAnalytics(config, { server_version: VERSION }, (m) => app.log.warn(m));
+  if (!analytics) {
+    app.log.info(
+      config.posthogKey
+        ? `Usage analytics on: sending to ${config.posthogHost} with key ${config.posthogKey.slice(0, 8)}…`
+        : 'Usage analytics off (POSTHOG_KEY is not set).',
+    );
+  }
   const jobs = new JobManager(config, ffmpegPath, events);
   app.addHook('onClose', async () => {
     await jobs.close();
