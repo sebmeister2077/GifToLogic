@@ -19,6 +19,9 @@ export interface ServerConfig {
   uploadsPerMinute: number;
   /** Cap on frames * width * height per job (bounds memory). */
   maxTotalPixels: number;
+  /** PostHog project API key; usage analytics are off when null. */
+  posthogKey: string | null;
+  posthogHost: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -43,5 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 240),
     uploadsPerMinute: num('UPLOADS_PER_MINUTE', 10),
     maxTotalPixels: num('MAX_TOTAL_PIXELS', 20_000_000),
+    posthogKey: env.POSTHOG_KEY?.trim() || null,
+    posthogHost: (env.POSTHOG_HOST?.trim() || 'https://us.i.posthog.com').replace(/\/+$/, ''),
   };
 }

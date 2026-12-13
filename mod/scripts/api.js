@@ -11,6 +11,20 @@ function setServerUrl(url) {
 	Core.settings.put("giftologic-server", String(url).trim());
 }
 
+let clientHeader = null;
+
+// "mod/<version>" lets the server count mod usage per version (see docs/analytics.md).
+function client() {
+	if (clientHeader == null) {
+		let version = "unknown";
+		try {
+			version = String(Vars.mods.getMod("giftologic").meta.version);
+		} catch (ignored) {}
+		clientHeader = "mod/" + version;
+	}
+	return clientHeader;
+}
+
 function errorText(e) {
 	try {
 		if (e.response != null) {
@@ -52,7 +66,9 @@ function getJson(path, onDone, onError) {
 }
 
 function postJson(path, body, onDone, onError) {
-	const req = Http.post(serverUrl() + path).header("Content-Type", "application/json");
+	const req = Http.post(serverUrl() + path)
+		.header("Content-Type", "application/json")
+		.header("X-Client", client());
 	req.content = JSON.stringify(body);
 	handle(req, onDone, onError);
 }
@@ -62,7 +78,8 @@ function upload(fi, onDone, onError) {
 	const bytes = fi.readBytes();
 	const req = Http.post(serverUrl() + "/api/uploads")
 		.header("Content-Type", "application/octet-stream")
-		.header("X-Filename", java.net.URLEncoder.encode(fi.name(), "UTF-8"));
+		.header("X-Filename", java.net.URLEncoder.encode(fi.name(), "UTF-8"))
+		.header("X-Client", client());
 	req.contentStream = new java.io.ByteArrayInputStream(bytes);
 	// Only v7's Arc has contentLength.
 	try {

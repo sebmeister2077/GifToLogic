@@ -15,7 +15,8 @@ export function About() {
       <h3>How it works</h3>
       <ol>
         <li>
-          <b>Upload</b> a file. It is converted on the GifToLogic server and deleted after a few minutes.
+          <b>Upload</b> a file. It is converted on the GifToLogic server and deleted after a few minutes. The server keeps anonymous usage counts
+          (no files, file names or IP addresses).
         </li>
         <li>
           <b>Pick a preset</b> and adjust the screen size, pixel size, colours, frames and processor type. The estimate updates as you go: fewer colours

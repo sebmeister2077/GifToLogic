@@ -2,6 +2,9 @@ import type { ConvertOptions } from '@giftologic/core';
 
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:8787';
 
+/** Lets the server count site and mod usage separately (see docs/analytics.md). */
+const CLIENT_HEADER = 'web';
+
 export interface SourceInfo {
   kind: 'animated' | 'still' | 'video' | 'sequence';
   format: string;
@@ -98,6 +101,7 @@ export function uploadFile(file: File, onProgress: (fraction: number) => void, s
     xhr.open('POST', `${API_URL}/api/uploads`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Client', CLIENT_HEADER);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     signal?.addEventListener('abort', () => xhr.abort(), { once: true });
     xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
@@ -118,7 +122,11 @@ export function uploadFile(file: File, onProgress: (fraction: number) => void, s
 }
 
 export function createJob(uploadId: string, options: ConvertOptions): Promise<JobStatus> {
-  return request('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uploadId, options }) });
+  return request('/api/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Client': CLIENT_HEADER },
+    body: JSON.stringify({ uploadId, options }),
+  });
 }
 
 export function getJob(id: string): Promise<JobStatus> {

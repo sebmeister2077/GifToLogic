@@ -5,6 +5,8 @@ import { Worker } from 'node:worker_threads';
 import { computeGeometry, parseOptions, validateOptions } from '@giftologic/core';
 import type { ConvertOptions } from '@giftologic/core';
 import type { ServerConfig } from './config.js';
+import { noAnalytics } from './analytics.js';
+import type { Analytics, ClientInfo } from './analytics.js';
 import { decodeSource, probeSource } from './decode.js';
 import type { SourceInfo } from './decode.js';
 import type { PreviewData, WorkerInput, WorkerMessage } from './worker.js';
@@ -38,7 +40,9 @@ export interface Job {
   error: string | null;
   result: JobResult | null;
   createdAt: number;
+  startedAt: number | null;
   finishedAt: number | null;
+  client: ClientInfo;
   /** Aborts decoding (ffmpeg) and the converter thread when the job is cancelled. */
   abort: AbortController;
 }
@@ -72,6 +76,7 @@ export class JobManager {
   constructor(
     private config: ServerConfig,
     private ffmpegPath: string,
+    private analytics: Analytics = noAnalytics,
   ) {
     this.timer = setInterval(() => void this.cleanup(), 60_000);
     this.timer.unref();
@@ -81,7 +86,7 @@ export class JobManager {
     return this.queue.length + this.running;
   }
 
-  async addUpload(data: Uint8Array, filename: string): Promise<Upload> {
+  async addUpload(data: Uint8Array, filename: string, client: ClientInfo = UNKNOWN_CLIENT): Promise<Upload> {
     await mkdir(this.config.tempDir, { recursive: true });
     const id = randomUUID();
     const file = path.join(this.config.tempDir, id);
@@ -91,14 +96,16 @@ export class JobManager {
       info = await probeSource(file, this.ffmpegPath);
     } catch (e) {
       await rm(file, { force: true });
+      this.analytics.capture('upload_rejected', { ...clientProps(client), size_kb: Math.round(data.length / 1024), extension: extension(filename) });
       throw new HttpError(415, `Unsupported or corrupt file: ${e instanceof Error ? e.message : e}`);
     }
     const upload: Upload = { id, file, size: data.length, filename, info, createdAt: Date.now() };
     this.uploads.set(id, upload);
+    this.analytics.capture('file_uploaded', { ...clientProps(client), ...sourceProps(upload) });
     return upload;
   }
 
-  createJob(uploadId: string, optionsInput: unknown): Job {
+  createJob(uploadId: string, optionsInput: unknown, client: ClientInfo = UNKNOWN_CLIENT): Job {
     const upload = this.uploads.get(uploadId);
     if (!upload) throw new HttpError(404, 'Upload not found or expired. Upload the file again.');
     let options: ConvertOptions;
@@ -109,7 +116,10 @@ export class JobManager {
     }
     const errors = validateOptions(options);
     if (errors.length) throw new HttpError(400, errors.join(' '));
-    if (this.queue.length >= this.config.maxQueue) throw new HttpError(503, 'The server is busy. Try again in a minute.');
+    if (this.queue.length >= this.config.maxQueue) {
+      this.analytics.capture('job_rejected', { ...clientProps(client), reason: 'busy', queue: this.queueLength });
+      throw new HttpError(503, 'The server is busy. Try again in a minute.');
+    }
     const job: Job = {
       id: randomUUID(),
       uploadId,
@@ -120,7 +130,9 @@ export class JobManager {
       error: null,
       result: null,
       createdAt: Date.now(),
+      startedAt: null,
       finishedAt: null,
+      client,
       abort: new AbortController(),
     };
     this.jobs.set(job.id, job);
@@ -142,6 +154,8 @@ export class JobManager {
     job.status = 'cancelled';
     job.stage = 'cancelled';
     job.abort.abort();
+    // A running job is reported when its work unwinds (see pump).
+    if (queued >= 0) this.report(job);
     return job;
   }
 
@@ -163,9 +177,41 @@ export class JobManager {
         .finally(() => {
           job.finishedAt = Date.now();
           this.running--;
+          this.report(job);
           this.pump();
         });
     }
+  }
+
+  private report(job: Job): void {
+    const upload = this.uploads.get(job.uploadId);
+    const stats = job.result?.stats ?? {};
+    const o = job.options;
+    const end = job.finishedAt ?? Date.now();
+    this.analytics.capture('conversion_finished', {
+      ...clientProps(job.client),
+      ...(upload ? sourceProps(upload) : {}),
+      status: job.status,
+      error: job.error?.slice(0, 200) ?? null,
+      wait_ms: (job.startedAt ?? end) - job.createdAt,
+      duration_ms: job.startedAt === null ? 0 : end - job.startedAt,
+      game_version: o.gameVersion,
+      display_type: o.displayType,
+      display_grid: `${o.displayColumns}x${o.displayRows}`,
+      processor: o.processor,
+      encoding: o.encoding,
+      colors: o.colors,
+      pixel_scale: o.pixelScale,
+      dither: o.dither,
+      realtime: o.realtime,
+      toggle: o.toggle,
+      frames: num(stats.frames),
+      processors: num(stats.processors),
+      schematic_width: num(stats.schematicWidth),
+      schematic_height: num(stats.schematicHeight),
+      estimated_fps: num(stats.estimatedFps),
+      simulated_accuracy: num(stats.simulatedAccuracy),
+    });
   }
 
   private setProgress(job: Job, stage: string, fraction: number): void {
@@ -179,6 +225,7 @@ export class JobManager {
     const upload = this.uploads.get(job.uploadId);
     if (!upload) throw new Error('Upload expired before the job started.');
     const signal = job.abort.signal;
+    job.startedAt = Date.now();
     job.status = 'decoding';
     this.setProgress(job, 'decode', 0);
     const geometry = computeGeometry(job.options);
@@ -246,6 +293,33 @@ export class JobManager {
     clearInterval(this.timer);
     await this.cleanup(Number.POSITIVE_INFINITY);
   }
+}
+
+const UNKNOWN_CLIENT: ClientInfo = { client: 'unknown', clientVersion: null };
+
+function clientProps(c: ClientInfo) {
+  return { client: c.client, client_version: c.clientVersion };
+}
+
+/** Describes the source without its name or contents. */
+function sourceProps(u: Upload) {
+  return {
+    source_kind: u.info.kind,
+    source_format: u.info.format,
+    source_frames: u.info.frames,
+    source_width: u.info.width,
+    source_height: u.info.height,
+    size_kb: Math.round(u.size / 1024),
+  };
+}
+
+function extension(filename: string): string | null {
+  const m = /\.([a-z0-9]{1,8})$/i.exec(filename);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 function formatZodError(e: unknown): string {

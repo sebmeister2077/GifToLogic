@@ -154,6 +154,22 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
 | [`docs/implementation-plan.md`](./implementation-plan.md) → *Open items* | Tick off what you finished, and add any issues found in step 7. |
 | `mod/mod.json` | Bump `version` for each new mod release. |
 
+## 10. Turn on usage analytics (optional)
+
+**Where:** <https://posthog.com> and the Render dashboard. What gets sent is described in [`analytics.md`](./analytics.md).
+
+1. Sign up for PostHog Cloud (the free tier includes 1M events a month). Pick **EU** or **US** hosting; EU keeps the data in the EU.
+2. Create a project. When it asks to install a snippet or SDK, skip it: the server calls the capture API directly.
+3. Copy the **Project API key** (`phc_…`) from *Settings → Project → General*.
+4. In Render → **giftologic-server → Environment**, add:
+   - `POSTHOG_KEY` = the `phc_…` key;
+   - `POSTHOG_HOST` = `https://eu.i.posthog.com` for an EU project. Leave it unset for US (`https://us.i.posthog.com`).
+5. **Save Changes**, wait for the redeploy, then convert something on the site. Within a minute, the event shows up in PostHog → **Activity** as `file_uploaded` and `conversion_finished`.
+   - If nothing arrives, check the Render logs for `PostHog capture failed`. The key and host region must match.
+6. Build the insights listed in [`analytics.md`](./analytics.md#useful-insights) (for example, conversions per day broken down by `client`) and pin them to a dashboard.
+
+The mod only reports its version (`client_version`) from the release that added the `X-Client` header. Older mods show up as `client = unknown`.
+
 ---
 
 ## Troubleshooting

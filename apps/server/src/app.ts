@@ -4,6 +4,8 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { defaultOptions } from '@giftologic/core';
 import type { ServerConfig } from './config.js';
+import { clientInfo, createAnalytics } from './analytics.js';
+import type { Analytics } from './analytics.js';
 import { HttpError, JobManager } from './jobs.js';
 import type { Job } from './jobs.js';
 
@@ -27,10 +29,14 @@ function jobView(job: Job, jobs: JobManager) {
   };
 }
 
-export async function buildApp(config: ServerConfig, ffmpegPath: string): Promise<AppContext> {
+export async function buildApp(config: ServerConfig, ffmpegPath: string, analytics?: Analytics): Promise<AppContext> {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test', bodyLimit: 1024 * 1024 });
-  const jobs = new JobManager(config, ffmpegPath);
-  app.addHook('onClose', async () => jobs.close());
+  const events = analytics ?? createAnalytics(config, { server_version: VERSION }, (m) => app.log.warn(m));
+  const jobs = new JobManager(config, ffmpegPath, events);
+  app.addHook('onClose', async () => {
+    await jobs.close();
+    await events.flush();
+  });
 
   await app.register(cors, {
     // The mod sends no Origin header; browsers must come from an allowed origin.
@@ -71,7 +77,7 @@ export async function buildApp(config: ServerConfig, ffmpegPath: string): Promis
       if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'Send the file as the raw request body (Content-Type: application/octet-stream).');
       const header = req.headers['x-filename'];
       const filename = decodeURIComponent(String(Array.isArray(header) ? header[0] : (header ?? 'upload'))).slice(0, 200);
-      const upload = await jobs.addUpload(body, filename);
+      const upload = await jobs.addUpload(body, filename, clientInfo(req.headers));
       return reply.status(201).send({
         uploadId: upload.id,
         filename: upload.filename,
@@ -85,7 +91,7 @@ export async function buildApp(config: ServerConfig, ffmpegPath: string): Promis
   app.post('/api/jobs', async (req, reply) => {
     const body = (req.body ?? {}) as { uploadId?: unknown; options?: unknown };
     if (typeof body.uploadId !== 'string') throw new HttpError(400, 'uploadId is required.');
-    const job = jobs.createJob(body.uploadId, body.options ?? {});
+    const job = jobs.createJob(body.uploadId, body.options ?? {}, clientInfo(req.headers));
     return reply.status(202).send(jobView(job, jobs));
   });
 

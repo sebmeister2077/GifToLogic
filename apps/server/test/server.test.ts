@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -11,11 +13,14 @@ import { GIFEncoder } from 'gifenc';
 import { fromBase64, readSchematic } from '@giftologic/core';
 import { buildApp } from '../src/app.js';
 import type { AppContext } from '../src/app.js';
+import { createAnalytics } from '../src/analytics.js';
+import type { AnalyticsProps } from '../src/analytics.js';
 import { loadConfig } from '../src/config.js';
 
 const ffmpegPath = ffmpegStatic as unknown as string;
 let ctx: AppContext;
 let tmp: string;
+const events: { event: string; props: AnalyticsProps }[] = [];
 
 function makeGif(width: number, height: number, frames: number): Uint8Array {
   const gif = GIFEncoder();
@@ -58,7 +63,7 @@ async function runJob(uploadId: string, options: Record<string, unknown>) {
 beforeAll(async () => {
   tmp = mkdtempSync(path.join(os.tmpdir(), 'giftologic-test-'));
   const config = { ...loadConfig({ ALLOWED_ORIGINS: 'https://giftologic.example' }), tempDir: tmp };
-  ctx = await buildApp(config, ffmpegPath);
+  ctx = await buildApp(config, ffmpegPath, { capture: (event, props) => events.push({ event, props }), flush: async () => {} });
 });
 
 afterAll(async () => {
@@ -172,5 +177,58 @@ describe('server', () => {
     expect(ok.headers['access-control-allow-origin']).toBe('https://giftologic.example');
     const blocked = await ctx.app.inject({ method: 'GET', url: '/api/health', headers: { origin: 'https://evil.example' } });
     expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('reports anonymous usage events tagged with the client', async () => {
+    const up = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/uploads',
+      headers: { 'content-type': 'application/octet-stream', 'x-filename': 'secret-name.gif', 'x-client': 'mod/2.1.0' },
+      payload: Buffer.from(makeGif(16, 16, 2)),
+    });
+    const uploadId = up.json().uploadId as string;
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: { origin: 'https://giftologic.example' },
+      payload: { uploadId, options: { displayType: 'logic-display', pixelScale: 8 } },
+    });
+    const id = created.json().id as string;
+    for (let i = 0; i < 600 && !events.some((e) => e.event === 'conversion_finished' && e.props.client === 'web'); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    const uploaded = events.find((e) => e.event === 'file_uploaded' && e.props.client === 'mod');
+    expect(uploaded?.props).toMatchObject({ client_version: '2.1.0', source_format: 'gif', source_frames: 2 });
+    const finished = events.find((e) => e.event === 'conversion_finished' && e.props.client === 'web');
+    expect(finished?.props).toMatchObject({ status: 'done', client_version: null, display_type: 'logic-display', source_format: 'gif' });
+    expect(finished?.props.processors).toBe((await ctx.app.inject({ method: 'GET', url: `/api/jobs/${id}` })).json().stats.processors);
+    expect(JSON.stringify(events)).not.toContain('secret-name');
+  });
+
+  it('sends events to the PostHog capture API without person profiles', async () => {
+    const received: { url?: string; body: Record<string, unknown> }[] = [];
+    const server = http.createServer((req, res) => {
+      let data = '';
+      req.on('data', (c) => (data += c));
+      req.on('end', () => {
+        received.push({ url: req.url, body: JSON.parse(data) });
+        res.end('{"status":"Ok"}');
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    const analytics = createAnalytics({ posthogKey: 'phc_test', posthogHost: `http://127.0.0.1:${port}` }, { server_version: '9.9.9' });
+    analytics.capture('conversion_finished', { client: 'mod', status: 'done' });
+    await analytics.flush();
+    server.close();
+
+    expect(received).toHaveLength(1);
+    expect(received[0]!.url).toBe('/i/v0/e/');
+    expect(received[0]!.body).toMatchObject({
+      api_key: 'phc_test',
+      event: 'conversion_finished',
+      properties: { client: 'mod', status: 'done', server_version: '9.9.9', $process_person_profile: false },
+    });
   });
 });

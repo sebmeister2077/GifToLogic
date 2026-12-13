@@ -19,3 +19,9 @@ services:
         value: "1"
       - key: MAX_TOTAL_PIXELS
         value: "20000000"
+      # Optional anonymous usage analytics (docs/analytics.md). Leave empty to turn them off.
+      - key: POSTHOG_KEY
+        sync: false
+      # https://us.i.posthog.com (default) or https://eu.i.posthog.com, matching your PostHog project's region.
+      - key: POSTHOG_HOST
+        sync: false

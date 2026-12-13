@@ -121,7 +121,7 @@ The server uses the `ffmpeg-static` binary unless `FFMPEG_PATH` is set.
 | `GET` | `/api/jobs/:id/result` | `{ name, base64, stats, warnings }`; add `?format=msch` to download the file. |
 | `GET` | `/api/jobs/:id/preview` | Simulated playback: `{ width, height, delays, data: base64(zlib(RGB frames)), accuracy }` |
 
-Uploads and results are deleted after `JOB_TTL_MINUTES`.
+Uploads and results are deleted after `JOB_TTL_MINUTES`. Clients may send `X-Client: web` or `X-Client: mod/<version>` with uploads and jobs; it is only used for [usage analytics](docs/analytics.md).
 
 ## Deployment
 
@@ -139,8 +139,13 @@ Uploads and results are deleted after `JOB_TTL_MINUTES`.
 | `JOB_TIMEOUT_SECONDS` | `180` | Max conversion time. |
 | `RATE_LIMIT_PER_MINUTE` / `UPLOADS_PER_MINUTE` | `240` / `10` | Per-IP rate limits. |
 | `FFMPEG_PATH` | bundled | Custom ffmpeg binary. |
+| `POSTHOG_KEY` / `POSTHOG_HOST` | unset / `https://us.i.posthog.com` | Anonymous usage analytics; off unless the key is set. See [Usage analytics](#usage-analytics). |
 
 The free tier sleeps when idle. The site and the mod show "waking up" while the first request takes about a minute.
+
+### Usage analytics
+
+The hosted server uses [PostHog](https://posthog.com) for observability. It sends anonymous events about uploads and conversions: which client (site or mod and its version), the source format, the main settings, the result size, duration and errors. It never sends file contents, file names, IP addresses or user identifiers, and the website itself has no analytics script. Self-hosted servers send nothing unless `POSTHOG_KEY` is set. Details: [`docs/analytics.md`](docs/analytics.md).
 
 ### Web on Vercel
 
