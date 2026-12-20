@@ -237,9 +237,11 @@ function TermsOfUse() {
 
 			<h3>Open source and trademarks</h3>
 			<p>
-				The source code is published on <a href={REPO_URL}>GitHub</a> under the licence stated in the
-				repository, and you can host your own server. These terms only cover the service we run.
-				GifToLogic is not affiliated with or endorsed by Anuken or Mindustry; Mindustry is the
+				The source code is published on <a href={REPO_URL}>GitHub</a> under the{' '}
+				<a href={`${REPO_URL}/blob/main/LICENSE`}>GNU Affero General Public License v3.0 or later</a>,
+				and you can host your own server. If you run a modified version as a service, that licence
+				requires you to offer its source code to your users. These terms only cover the service we
+				run. GifToLogic is not affiliated with or endorsed by Anuken or Mindustry; Mindustry is the
 				property of its owners.
 			</p>
 

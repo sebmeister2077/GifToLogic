@@ -150,3 +150,9 @@ The hosted server uses [PostHog](https://posthog.com) for observability. It send
 ### Web on Vercel
 
 Import the repository with the root directory left as the repo root. [`vercel.json`](vercel.json) sets the install and build commands and the output directory. Set `VITE_API_URL` to the Render URL.
+
+## License
+
+Copyright (C) 2022-2026 sebmeister2077
+
+GifToLogic (core, server, website and mod) is free software under the [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`). You can use, change and share it. If you distribute a modified version, or run one as a network service (for example your own hosted server or website), you must make its source code available to its users under the same licence.

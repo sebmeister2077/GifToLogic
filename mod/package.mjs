@@ -16,6 +16,8 @@ const add = (rel) => {
 };
 add('mod.json');
 add('scripts');
+// The AGPL asks for a copy of the licence with every distributed copy.
+files['LICENSE'] = readFileSync(path.join(root, '..', 'LICENSE'));
 
 const outDir = path.join(root, 'build');
 mkdirSync(outDir, { recursive: true });
