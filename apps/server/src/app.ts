@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { defaultOptions } from '@giftologic/core';
@@ -30,7 +30,11 @@ function jobView(job: Job, jobs: JobManager) {
 }
 
 export async function buildApp(config: ServerConfig, ffmpegPath: string, analytics?: Analytics): Promise<AppContext> {
-  const app = Fastify({ logger: process.env.NODE_ENV !== 'test', bodyLimit: 1024 * 1024 });
+  const app = Fastify({
+    // Fastify's default request log includes the client IP; leave it out (see the privacy policy).
+    logger: process.env.NODE_ENV !== 'test' && { serializers: { req: (req: FastifyRequest) => ({ method: req.method, url: req.url }) } },
+    bodyLimit: 1024 * 1024,
+  });
   const events = analytics ?? createAnalytics(config, { server_version: VERSION }, (m) => app.log.warn(m));
   if (!analytics) {
     app.log.info(

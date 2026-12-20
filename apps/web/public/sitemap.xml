@@ -3,4 +3,10 @@
   <url>
     <loc>https://gif-to-logic.vercel.app/</loc>
   </url>
+  <url>
+    <loc>https://gif-to-logic.vercel.app/privacy</loc>
+  </url>
+  <url>
+    <loc>https://gif-to-logic.vercel.app/terms</loc>
+  </url>
 </urlset>

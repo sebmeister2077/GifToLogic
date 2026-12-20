@@ -4,7 +4,8 @@ import { defaultOptions as coreDefaults, convertOptionsSchema } from '@giftologi
 import * as api from './api';
 import type { JobResult, JobStatus, PreviewData, UploadResponse } from './api';
 import { OptionsForm } from './components/OptionsForm';
-import { About, REPO_URL } from './components/About';
+import { About } from './components/About';
+import { LegalFooter } from './components/Legal';
 import { Preview } from './components/Preview';
 import { SourcePreview } from './components/SourcePreview';
 
@@ -361,10 +362,7 @@ export function App() {
         <About />
       </main>
 
-      <footer>
-        <a href={REPO_URL}>GitHub</a> · <a href={`${REPO_URL}/releases`}>In-game mod</a> · Uploads are deleted after a few minutes. Not affiliated
-        with Anuken or Mindustry.
-      </footer>
+      <LegalFooter>Uploads are deleted after a few minutes. </LegalFooter>
     </div>
   );
 }

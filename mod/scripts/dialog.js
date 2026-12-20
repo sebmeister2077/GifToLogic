@@ -463,7 +463,7 @@ function createDialog() {
 	// Element.visible is a public field, which Rhino picks over the visible(...) method.
 	status.update(() => (bar.visible = state.busy));
 	dialog.cont.row();
-	dialog.cont.add("[lightgray]Files are sent to the " + UI_NAME + " server, converted, and deleted after a few minutes. The server keeps anonymous usage counts.").wrap().width(560).padTop(4).row();
+	dialog.cont.add("[lightgray]Files are sent to the " + UI_NAME + " server, converted, and deleted after a few minutes. The server keeps anonymous usage counts. Privacy policy: " + WEBSITE.replace("https://", "") + "/privacy").wrap().width(560).padTop(4).row();
 
 	dialog.buttons.button("Reset settings", Icon.refresh, () => resetOptions()).disabled(() => state.busy);
 	dialog.buttons.button("Cancel", Icon.cancel, () => cancel()).disabled(() => !state.busy);

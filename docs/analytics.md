@@ -25,6 +25,8 @@ Every event also carries `server_version`.
 - IP addresses or locations. Events come from the server, so PostHog only sees the server's own IP, and GeoIP lookup is turned off (`$geoip_disable`).
 - Any user or device identifier. Each event gets a random `distinct_id` and no person profile (`$process_person_profile: false`), so events can't be linked to each other or to a person. PostHog counts conversions, not unique users.
 
+The server's own request logs leave out client IP addresses too (custom `req` serializer in [`apps/server/src/app.ts`](../apps/server/src/app.ts)). This is what the public [privacy policy](https://gif-to-logic.vercel.app/privacy) promises, so update it (`apps/web/src/components/Legal.tsx`) whenever this page changes.
+
 ## How it works
 
 - Events are sent with a single `fetch` to PostHog's capture endpoint (`POST <POSTHOG_HOST>/i/v0/e/`). Nothing waits for it, so it adds no delay to requests and needs no extra memory or SDK.

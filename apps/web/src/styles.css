@@ -57,17 +57,36 @@ header .intro {
 }
 
 .about p,
-.about ol {
+.about ol,
+.about ul {
   margin: 0;
   max-width: 85ch;
 }
 
-.about ol {
+.about ol,
+.about ul {
   padding-left: 1.3rem;
 }
 
 .about li + li {
   margin-top: 0.35rem;
+}
+
+.legal p + p {
+  margin-top: 0.6rem;
+}
+
+.legal .updated {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+header a {
+  color: var(--accent);
+}
+
+header .home-link {
+  text-decoration: none;
 }
 
 .about a,
