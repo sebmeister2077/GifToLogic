@@ -141,7 +141,27 @@ Do this on **v7 (build 146)** and, if possible, **v8 / bleeding edge** (separate
 3. For the notes, paste [`release-notes-v1.0.0.md`](./release-notes-v1.0.0.md).
    - If attaching the zip fails with *"Something went really wrong, and we can't process that file"*: rebuild it with `node mod/package.mjs`, wait until the draft has saved, and attach `mod\build\GifToLogic.zip` again (or try another browser or a private window without extensions).
    - Or skip the browser: install the GitHub CLI (`winget install GitHub.cli`), run `gh auth login`, then `gh release create v1.0.0 mod/build/GifToLogic.zip --title "GifToLogic 1.0.0" --notes-file docs/release-notes-v1.0.0.md`.
-4. Optionally, add the topic `mindustry-mod` to the repository (**About → ⚙ → Topics**) so it can show up in the in-game mod browser. Check the [mod browser requirements](https://github.com/Anuken/MindustryMods) before relying on it, because `mod.json` lives in `mod/` rather than the repo root.
+
+### Publish to the in-game mod browser
+
+The in-game browser (*Mods → Browse*) reads [Anuken/MindustryMods](https://github.com/Anuken/MindustryMods), which is rebuilt every 2 hours from public repositories with the topic `mindustry-mod`. It only accepts repositories with `mod.json` at the root (or in `assets/`). The game also installs script mods by downloading the repository as a zip and expects `mod.json` at the top. Because the mod lives in `mod/` here, the [Publish mod](../.github/workflows/publish-mod.yml) workflow mirrors `mod/mod.json`, `mod/scripts/`, `mod/README.md`, `mod/icon.png` (if present) and `LICENSE` into a separate repository. One-time setup:
+
+1. **Create the mod repository.** GitHub → **New repository**:
+   - owner `sebmeister2077`, name `GifToLogic-Mod` (if you choose another name, change `MOD_REPO` in the workflow);
+   - **Public**;
+   - leave it **empty** (no README, `.gitignore` or licence; the workflow adds them).
+2. **Add the topic.** On the new repository, **About → ⚙ → Topics** → add `mindustry-mod`.
+   - Remove `mindustry-mod` from `sebmeister2077/GifToLogic`; the browser can't use it there.
+   - Optionally turn off **Issues** in the new repository's settings, because its README sends people to this repository.
+3. **Create a token.** GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**:
+   - Repository access: **Only select repositories** → `sebmeister2077/GifToLogic-Mod`;
+   - Permissions: **Contents → Read and write**;
+   - choose an expiration date you'll remember; the workflow fails with an authentication error once the token expires.
+4. **Save the token.** In `sebmeister2077/GifToLogic` → **Settings → Secrets and variables → Actions → New repository secret**: name `MOD_REPO_TOKEN`, value the token.
+5. **Run the workflow.** **Actions → Publish mod → Run workflow**. Later it runs by itself whenever a push to `master` changes the mod. Check that the new repository now has `mod.json` at its root.
+6. Within about 2 hours, **GifToLogic** should appear in *Mods → Browse* (search for it). You can check whether it is listed by searching [`mods.json`](https://github.com/Anuken/MindustryMods/blob/master/mods.json) for `giftologic`.
+   - A mod icon appears only if you add a 64×64 `mod/icon.png` **and** the mod repository has at least 2 stars.
+   - Players get updates when `version` in `mod/mod.json` is bumped.
 
 ## 9. Update the docs
 

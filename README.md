@@ -82,12 +82,14 @@ The site is set up for search engines in [`apps/web/index.html`](apps/web/index.
 
 ### Mod
 
-1. Download `GifToLogic.zip` from the releases, or build it yourself with `npm run package:mod` (add `-- --install` to copy it into your Mindustry mods folders, including Steam's `steamapps/common/Mindustry/saves/mods`; set `MINDUSTRY_MODS_DIR` to choose one).
-2. In Mindustry, go to *Mods → Import mod* and pick the zip.
+1. In Mindustry, go to *Mods → Browse*, search for **GifToLogic** and install it. Or download `GifToLogic.zip` from the releases (or build it yourself with `npm run package:mod`; add `-- --install` to copy it into your Mindustry mods folders, including Steam's `steamapps/common/Mindustry/saves/mods`; set `MINDUSTRY_MODS_DIR` to choose one).
+2. If you used the zip, go to *Mods → Import mod* and pick it.
 3. Click **Gif To Logic** in the main menu or in the schematics dialog, select a file, pick a preset, then click **Convert**. A progress bar shows each stage, and **Cancel** stops the conversion. In a game, the schematic is ready to place right away; it is also saved to your schematics. The game version is detected automatically.
 4. The server URL can be changed under **Show advanced settings** (default: `https://giftologic.onrender.com`).
 
 The mod is client-side only (`"hidden": true`), so it works on any server.
+
+The in-game mod browser only lists repositories with `mod.json` at the root, so the [Publish mod](.github/workflows/publish-mod.yml) workflow mirrors `mod/` into [sebmeister2077/GifToLogic-Mod](https://github.com/sebmeister2077/GifToLogic-Mod) on every push to `master`. Edit the mod here, not there; [`mod/README.md`](mod/README.md) becomes that repository's README.
 
 <p align="center">
   <img src="apps/web/public/ConversionScreen.png" alt="The Gif To Logic dialog in Mindustry, with Quick start presets, display type, size, pixel size, colours and max frames" width="700">

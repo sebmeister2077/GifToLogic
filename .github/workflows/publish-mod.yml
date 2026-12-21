@@ -1,0 +1,63 @@
+# Mirrors the Mindustry mod (mod/) into its own repository, because the in-game mod browser only lists and installs
+# repos with mod.json at the root. Setup: see "Publish to the in-game mod browser" in docs/next-steps.md.
+name: Publish mod
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - mod/mod.json
+      - mod/scripts/**
+      - mod/README.md
+      - mod/icon.png
+      - LICENSE
+      - .github/workflows/publish-mod.yml
+  workflow_dispatch:
+
+concurrency:
+  group: publish-mod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MOD_REPO: sebmeister2077/GifToLogic-Mod
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble mod tree
+        run: |
+          mkdir out
+          cp mod/mod.json mod/README.md LICENSE out/
+          cp -r mod/scripts out/
+          if [ -f mod/icon.png ]; then cp mod/icon.png out/; fi
+          node -e "JSON.parse(require('fs').readFileSync('out/mod.json', 'utf8'))"
+
+      - name: Push to mod repository
+        env:
+          TOKEN: ${{ secrets.MOD_REPO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret MOD_REPO_TOKEN is missing (fine-grained token with Contents: read and write on $MOD_REPO)."
+            exit 1
+          fi
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${MOD_REPO}.git" target
+          cd target
+          # A freshly created, empty repository has no branch yet.
+          if ! git rev-parse --verify -q HEAD > /dev/null; then git symbolic-ref HEAD refs/heads/master; fi
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r ../out/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Mod repository is already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Sync from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}" \
+            -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          git push origin HEAD

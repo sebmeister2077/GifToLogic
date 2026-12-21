@@ -159,6 +159,7 @@ docs/           documentation (this file, research)
 - **Flow:** health check → upload → job → poll every 1 s → result → `Schematics.readBase64` → add → `useSchematic` when in a game. Errors appear in the status label.
 - **v7/v8 difference:** Arc's `HttpRequest.content` takes `(stream, length)` on v146 and `(stream)` on v8. The mod tries both.
 - **Packaging:** `npm run package:mod` creates `mod/build/GifToLogic.zip`; `-- --install` also copies it into the Mindustry mods folder.
+- **Mod browser:** the in-game browser only lists and installs repositories with `mod.json` at the root, so `.github/workflows/publish-mod.yml` mirrors `mod/` into `sebmeister2077/GifToLogic-Mod` (topic `mindustry-mod`). See *Publish to the in-game mod browser* in [next-steps.md](./next-steps.md).
 
 ## Web (`apps/web`, React + Vite on Vercel)
 

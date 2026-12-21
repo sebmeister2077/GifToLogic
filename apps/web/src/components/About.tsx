@@ -48,7 +48,7 @@ export function About() {
 
         <dt>Can I do this inside the game?</dt>
         <dd>
-          Yes, with the GifToLogic mod: download <code>GifToLogic.zip</code> from the{' '}
+          Yes, with the GifToLogic mod: search for <i>GifToLogic</i> under <i>Mods → Browse</i>, or download <code>GifToLogic.zip</code> from the{' '}
           <a href={`${REPO_URL}/releases`}>GitHub releases</a> and import it under <i>Mods → Import mod</i>. It adds a <i>Gif To Logic</i> button to the
           main menu and the schematics dialog. This website is handier for trying settings, because it shows the preview.
         </dd>
