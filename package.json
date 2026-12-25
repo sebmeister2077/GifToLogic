@@ -17,6 +17,7 @@
     "typecheck": "npm run build:core && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
     "dev:server": "npm run dev -w apps/server",
     "dev:web": "npm run dev -w apps/web",
-    "package:mod": "node mod/package.mjs"
+    "package:mod": "node mod/package.mjs",
+    "brand": "node scripts/brand.mjs"
   }
 }

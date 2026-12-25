@@ -32,6 +32,19 @@ header h1 {
   letter-spacing: 0.05em;
 }
 
+header h1,
+header .home-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+header .logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+}
+
 header p {
   margin: 0.25rem 0 0.5rem;
   color: var(--muted);

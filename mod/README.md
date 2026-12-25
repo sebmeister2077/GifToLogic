@@ -1,3 +1,5 @@
+<p align="center"><img src="icon.png" alt="GifToLogic logo: a pixel-art Mindustry processor whose screen shows a play button" width="128"></p>
+
 # GifToLogic (Mindustry mod)
 
 Convert GIFs, animated WebP/APNG, videos (MP4/WebM/MOV/MKV), image sequences (.zip) and still images into a schematic of **logic displays + processors that play the animation**, right inside Mindustry.

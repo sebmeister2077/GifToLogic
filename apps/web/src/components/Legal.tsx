@@ -44,6 +44,7 @@ export function LegalPageView({ page }: { page: LegalPage }) {
 			<header>
 				<h1>
 					<a href="/" className="home-link">
+						<img src="/logo.svg" alt="" className="logo" width="40" height="40" />
 						GifToLogic
 					</a>
 				</h1>

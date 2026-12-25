@@ -219,7 +219,10 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <h1>GifToLogic</h1>
+        <h1>
+          <img src="/logo.svg" alt="" className="logo" width="40" height="40" />
+          GifToLogic
+        </h1>
         <p className="tagline">Turn GIFs, videos and pictures into Mindustry logic display schematics that play the animation in-game.</p>
         <p className="intro">
           Upload a file, tune the look and the build cost, and preview exactly what the display will show. Then paste the schematic into Mindustry v7

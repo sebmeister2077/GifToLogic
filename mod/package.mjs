@@ -15,6 +15,7 @@ const add = (rel) => {
   else files[rel.split(path.sep).join('/')] = readFileSync(full);
 };
 add('mod.json');
+add('icon.png');
 add('scripts');
 // The AGPL asks for a copy of the licence with every distributed copy.
 files['LICENSE'] = readFileSync(path.join(root, '..', 'LICENSE'));
