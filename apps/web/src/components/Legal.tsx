@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { REPO_URL, SITE_URL } from "./About";
+import { REPO_URL, SITE_URL, IN_GAME_MOD_URL } from "./About";
 
 const UPDATED = "20 December 2026";
 const ISSUES_URL = `${REPO_URL}/issues`;
@@ -67,7 +67,7 @@ export function LegalPageView({ page }: { page: LegalPage }) {
 export function LegalFooter({ children }: { children?: ReactNode }) {
 	return (
 		<footer>
-			<a href={REPO_URL}>GitHub</a> · <a href={`${REPO_URL}/releases`}>In-game mod</a> ·{" "}
+			<a href={REPO_URL}>GitHub</a> · <a href={`${IN_GAME_MOD_URL}`}>In-game mod</a> ·{" "}
 			<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · {children}
 		</footer>
 	);
@@ -238,7 +238,7 @@ function TermsOfUse() {
 
 			<h3>Open source and trademarks</h3>
 			<p>
-				The source code is published on <a href={REPO_URL}>GitHub</a> under the{' '}
+				The source code is published on <a href={REPO_URL}>GitHub</a> under the{" "}
 				<a href={`${REPO_URL}/blob/main/LICENSE`}>GNU Affero General Public License v3.0 or later</a>,
 				and you can host your own server. If you run a modified version as a service, that licence
 				requires you to offer its source code to your users. These terms only cover the service we
