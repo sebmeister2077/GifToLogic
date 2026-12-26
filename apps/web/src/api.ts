@@ -167,6 +167,13 @@ export function cancelJob(id: string): Promise<JobStatus> {
   return request(`/api/jobs/${id}/cancel`, { method: 'POST' });
 }
 
+/** Cancels a job while the page is unloading, when normal requests get dropped. */
+export function cancelJobOnExit(id: string): void {
+  const url = `${API_URL}/api/jobs/${id}/cancel`;
+  if (navigator.sendBeacon?.(url)) return;
+  void fetch(url, { method: 'POST', keepalive: true }).catch(() => undefined);
+}
+
 export function getResult(id: string): Promise<JobResult> {
   return request(`/api/jobs/${id}/result`);
 }

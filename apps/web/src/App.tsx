@@ -107,6 +107,15 @@ export function App() {
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...options, name: undefined })), [options]);
   useEffect(() => () => void (pollRef.current && clearTimeout(pollRef.current)), []);
 
+  // Nobody can see the result after a reload or closing the tab, so free the server's slot for the next person.
+  useEffect(() => {
+    const onLeave = () => {
+      if (jobIdRef.current) api.cancelJobOnExit(jobIdRef.current);
+    };
+    window.addEventListener('pagehide', onLeave);
+    return () => window.removeEventListener('pagehide', onLeave);
+  }, []);
+
   const doUpload = useCallback(async (f: File): Promise<UploadResponse> => {
     setUploadProgress(0);
     const abort = new AbortController();
@@ -169,6 +178,7 @@ export function App() {
         if (run !== runRef.current) return;
         setReconnecting(false);
         setJob(status);
+        if (['done', 'error', 'cancelled'].includes(status.status)) jobIdRef.current = null;
         if (status.status === 'done') {
           const [r, p] = await Promise.all([api.getResult(id), api.getPreview(id)]);
           if (run !== runRef.current) return;
