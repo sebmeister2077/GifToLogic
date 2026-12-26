@@ -204,4 +204,5 @@ The mod only reports its version (`client_version`) from the release that added 
 | Mod: "Could not reach the server" | The server is asleep (wait a minute and retry), or the server URL in the dialog is wrong. |
 | Mod crashes the game | Read the newest file in `%APPDATA%\Mindustry\crashes` (or `last_log.txt` in the game's `saves` folder). On v8, check that the mod doesn't call a Java method that shares its name with a public field (Rhino picks the field, e.g. `HttpRequest.timeout`), and that the API still exists. |
 | Conversion "took longer than 180s" | Lower the resolution, frames or colours, or raise `JOB_TIMEOUT_SECONDS` on Render. |
-| Render instance restarts during big jobs | It ran out of memory (512 MB on the free tier): lower `MAX_TOTAL_PIXELS` or use a paid instance. |
+| Render instance restarts during big jobs | It ran out of memory (512 MB on the free tier): lower `MAX_TOTAL_PIXELS` or `WORKER_MEMORY_MB`, or use a paid instance. Users whose job was lost are told the server restarted. To tell everyone what happened, set `STATUS_NOTICE` on Render; the site and the mod show it under the server status. |
+| "The conversion ran out of memory" | The job went over `WORKER_MEMORY_MB` and was stopped before it could crash the server. Lighter settings fix it; raise the limit only if the instance has spare RAM. |

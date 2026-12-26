@@ -17,16 +17,24 @@ export interface AppContext {
 }
 
 function jobView(job: Job, jobs: JobManager) {
+  const queuePosition = job.status === 'queued' ? jobs.queuePosition(job) : 0;
   return {
     id: job.id,
     status: job.status,
     stage: job.stage,
     progress: Math.round(job.progress * 1000) / 1000,
-    queuePosition: job.status === 'queued' ? jobs.queuePosition(job) : 0,
+    queuePosition,
+    estimatedWaitSeconds: queuePosition > 0 ? Math.round(jobs.estimatedWaitMs(jobs.load.running + queuePosition - 1) / 1000) : 0,
     error: job.error,
     stats: job.result?.stats ?? null,
     warnings: job.result?.warnings ?? [],
   };
+}
+
+function ago(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 90) return `${s} seconds ago`;
+  return `${Math.round(s / 60)} minutes ago`;
 }
 
 export async function buildApp(config: ServerConfig, ffmpegPath: string, analytics?: Analytics): Promise<AppContext> {
@@ -71,7 +79,24 @@ export async function buildApp(config: ServerConfig, ffmpegPath: string, analyti
     void reply.status(status).send({ error: message });
   });
 
-  app.get('/api/health', async () => ({ ok: true, version: VERSION, queue: jobs.queueLength }));
+  // Polled by the site and the mod to show how loaded the server is (and wakes a sleeping Render instance).
+  app.get('/api/health', async () => {
+    const { running, queued } = jobs.load;
+    return {
+      ok: true,
+      version: VERSION,
+      queue: running + queued,
+      running,
+      queued,
+      maxQueue: config.maxQueue,
+      load: queued >= config.maxQueue ? 'full' : running + queued > 0 ? 'busy' : 'idle',
+      estimatedWaitSeconds: Math.round(jobs.estimatedWaitMs(running + queued) / 1000),
+      averageJobSeconds: Math.round(jobs.averageJobMs / 1000),
+      memory: { usedMb: Math.round(process.memoryUsage.rss() / 1024 / 1024), limitMb: config.memoryLimitMb },
+      uptimeSeconds: Math.round((Date.now() - jobs.startedAt) / 1000),
+      notice: config.statusNotice,
+    };
+  });
 
   app.get('/api/limits', async () => ({
     maxUploadMb: Math.round(config.maxUploadBytes / 1024 / 1024),
@@ -108,8 +133,16 @@ export async function buildApp(config: ServerConfig, ffmpegPath: string, analyti
 
   const getJob = (id: string): Job => {
     const job = jobs.jobs.get(id);
-    if (!job) throw new HttpError(404, 'Job not found or expired.');
-    return job;
+    if (job) return job;
+    // Jobs live in memory, so a restart (usually running out of memory) loses them; say so instead of "expired".
+    const uptime = Date.now() - jobs.startedAt;
+    if (uptime < config.ttlMs) {
+      throw new HttpError(
+        404,
+        `Job not found: the server restarted ${ago(uptime)}, which stops all conversions. It runs on a small free server and restarts when it runs out of memory. Please convert again, with lighter settings if it keeps happening.`,
+      );
+    }
+    throw new HttpError(404, 'Job not found or expired.');
   };
 
   const getResult = (id: string) => {

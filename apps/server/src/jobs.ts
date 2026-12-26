@@ -69,8 +69,12 @@ const STAGES: Record<string, [number, number]> = {
 export class JobManager {
   readonly uploads = new Map<string, Upload>();
   readonly jobs = new Map<string, Job>();
+  /** When this process started; jobs from before a restart are gone. */
+  readonly startedAt = Date.now();
   private queue: string[] = [];
   private running = 0;
+  /** Run times of the latest successful jobs, for wait estimates. */
+  private durations: number[] = [];
   private timer: NodeJS.Timeout;
 
   constructor(
@@ -84,6 +88,23 @@ export class JobManager {
 
   get queueLength(): number {
     return this.queue.length + this.running;
+  }
+
+  /** Jobs converting right now and jobs waiting for a slot. */
+  get load(): { running: number; queued: number } {
+    return { running: this.running, queued: this.queue.length };
+  }
+
+  /** Typical run time of a job: the mean of recent successful jobs, or a guess until there are some. */
+  get averageJobMs(): number {
+    if (this.durations.length === 0) return DEFAULT_JOB_MS;
+    return this.durations.reduce((a, b) => a + b, 0) / this.durations.length;
+  }
+
+  /** Rough wait before a job starts when `ahead` jobs (running or queued) are in front of it. */
+  estimatedWaitMs(ahead: number): number {
+    const c = this.config.concurrency;
+    return (Math.max(0, ahead - c + 1) / c) * this.averageJobMs;
   }
 
   async addUpload(data: Uint8Array, filename: string, client: ClientInfo = UNKNOWN_CLIENT): Promise<Upload> {
@@ -118,7 +139,7 @@ export class JobManager {
     if (errors.length) throw new HttpError(400, errors.join(' '));
     if (this.queue.length >= this.config.maxQueue) {
       this.analytics.capture('job_rejected', { ...clientProps(client), reason: 'busy', queue: this.queueLength });
-      throw new HttpError(503, 'The server is busy. Try again in a minute.');
+      throw new HttpError(503, `The server is busy (${this.queue.length} conversions waiting). Try again in a few minutes.`);
     }
     const job: Job = {
       id: randomUUID(),
@@ -177,6 +198,10 @@ export class JobManager {
         .finally(() => {
           job.finishedAt = Date.now();
           this.running--;
+          if (job.status === 'done' && job.startedAt !== null) {
+            this.durations.push(job.finishedAt - job.startedAt);
+            if (this.durations.length > RECENT_JOBS) this.durations.shift();
+          }
           this.report(job);
           this.pump();
         });
@@ -252,7 +277,11 @@ export class JobManager {
   private runWorker(job: Job, input: WorkerInput, signal: AbortSignal): Promise<JobResult> {
     const transfer = input.frames.frames.map((f) => f.data.buffer as ArrayBuffer);
     return new Promise((resolve, reject) => {
-      const worker = new Worker(workerEntry(), { workerData: input, transferList: transfer });
+      const worker = new Worker(workerEntry(), {
+        workerData: input,
+        transferList: transfer,
+        resourceLimits: { maxOldGenerationSizeMb: this.config.workerMemoryMb },
+      });
       const timeout = setTimeout(() => {
         void worker.terminate();
         reject(new Error(`Conversion took longer than ${this.config.jobTimeoutMs / 1000}s. Try fewer frames, colours or a lower resolution.`));
@@ -267,7 +296,10 @@ export class JobManager {
         else if (m.type === 'error') reject(new Error(m.message));
         else resolve({ schematic: m.schematic, base64: m.base64, stats: m.stats, warnings: m.warnings, preview: m.preview });
       });
-      worker.on('error', reject);
+      worker.on('error', (e: Error & { code?: string }) => {
+        if (e.code === 'ERR_WORKER_OUT_OF_MEMORY') reject(new Error(OUT_OF_MEMORY));
+        else reject(e);
+      });
       worker.on('exit', (code) => {
         clearTimeout(timeout);
         signal.removeEventListener('abort', onAbort);
@@ -296,6 +328,12 @@ export class JobManager {
 }
 
 const UNKNOWN_CLIENT: ClientInfo = { client: 'unknown', clientVersion: null };
+
+/** Wait estimate before any job has finished since start-up. */
+const DEFAULT_JOB_MS = 30_000;
+const RECENT_JOBS = 20;
+const OUT_OF_MEMORY =
+  'The conversion ran out of memory (the free server is small). Try fewer frames, a bigger pixel size, fewer colours or fewer displays.';
 
 function clientProps(c: ClientInfo) {
   return { client: c.client, client_version: c.clientVersion };

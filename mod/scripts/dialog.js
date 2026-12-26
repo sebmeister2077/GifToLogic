@@ -87,7 +87,17 @@ const state = {
 	jobId: null,
 	/** Bumped by cancel so late callbacks of the cancelled run are ignored. */
 	run: 0,
+	/** Last /api/health answer (null until the first), shown at the top of the dialog. */
+	health: null,
+	/** null while the first check runs, then whether the last check reached the server. */
+	reachable: null,
+	checking: false,
+	checkedAt: 0,
 };
+
+/** How often the server status refreshes while the dialog is open, and how long a running job survives lost contact. */
+const STATUS_INTERVAL_MS = 15000;
+const RECONNECT_FOR_MS = 3 * 60 * 1000;
 
 const STAGE_LABELS = {
 	decode: "Decoding frames",
@@ -162,10 +172,84 @@ function failIn(run) {
 	};
 }
 
-function poll(dialog, jobId, run) {
+function formatWait(seconds) {
+	return seconds < 60 ? "under a minute" : "~" + Math.round(seconds / 60) + " min";
+}
+
+/** Escapes Mindustry colour markup in text from the server. */
+function plain(text) {
+	return String(text).replace(/\[/g, "[[");
+}
+
+function refreshServerStatus() {
+	if (state.checking) return;
+	state.checking = true;
+	const done = (health) => Core.app.post(() => {
+		if (health != null) state.health = health;
+		state.reachable = health != null;
+		state.checking = false;
+		state.checkedAt = Time.millis();
+	});
+	api.health((h) => done(h), () => done(null));
+}
+
+function serverStatusText() {
+	const h = state.health;
+	let text;
+	if (state.reachable == null) text = "[lightgray]Checking the server... (it may take a minute to wake up)";
+	else if (!state.reachable) text = "[scarlet]Server unreachable.[lightgray] It may be waking up or restarting; retrying...";
+	else if (h.load == null) text = "[green]Server online";
+	else if (h.load == "full") text = "[scarlet]Server full:[lightgray] the queue is at its limit, try again in a few minutes.";
+	else if (h.load == "idle") text = "[green]Server online[lightgray] - idle";
+	else {
+		text = "[accent]Server busy[lightgray] - " + h.running + " converting";
+		if (h.queued > 0) text += ", " + h.queued + " waiting";
+		if (h.estimatedWaitSeconds > 0) text += " - a new conversion starts in " + formatWait(h.estimatedWaitSeconds);
+	}
+	if (state.reachable && h != null && h.notice) text += "\n[accent]Notice:[white] " + plain(h.notice);
+	return text;
+}
+
+/** Bar showing the server's memory use; hidden while unknown. */
+function memoryBar() {
+	const func = Packages.arc.func;
+	const Pal = Packages.mindustry.graphics.Pal;
+	const share = () => {
+		const m = state.health != null ? state.health.memory : null;
+		return m ? Math.min(1, m.usedMb / m.limitMb) : 0;
+	};
+	const bar = new Bar(
+		new func.Prov({
+			get: () => {
+				const m = state.health != null ? state.health.memory : null;
+				return m ? "Server memory " + m.usedMb + " / " + m.limitMb + " MB" : "";
+			},
+		}),
+		new func.Prov({ get: () => (share() >= 0.85 ? Pal.remove : share() >= 0.6 ? Pal.accent : Pal.heal) }),
+		new func.Floatp({ get: () => share() })
+	);
+	bar.update(() => (bar.visible = state.reachable == true && state.health != null && state.health.memory != null));
+	return bar;
+}
+
+/** `lostSince` is when contact with the server was lost (0 while it answers). */
+function poll(dialog, jobId, run, lostSince) {
+	lostSince = lostSince || 0;
+	// The server may be restarting; keep trying for a while. If it did restart, the next answer explains that the job was lost.
+	const onPollError = (message, connectionLost) => {
+		if (run != state.run) return;
+		const since = lostSince || Time.millis();
+		if (connectionLost && Time.timeSinceMillis(since) < RECONNECT_FOR_MS) {
+			setStage("Lost contact with the server, reconnecting... (it may be restarting)", state.progress);
+			poll(dialog, jobId, run, since);
+		} else {
+			fail(connectionLost ? "Lost contact with the server for several minutes. It may be down; please try again later." : message);
+		}
+	};
 	Timer.schedule(guard(run, () => {
 		api.job(jobId, guard(run, (job) => {
 			if (job.status == "done") {
+				Core.app.post(() => (state.checkedAt = 0));
 				setStage("Downloading schematic", 1);
 				api.result(jobId, guard(run, (result) => Core.app.post(() => {
 					if (run != state.run) return;
@@ -176,14 +260,20 @@ function poll(dialog, jobId, run) {
 					}
 				})), failIn(run));
 			} else if (job.status == "error" || job.status == "cancelled") {
+				Core.app.post(() => (state.checkedAt = 0));
 				fail(job.error || (job.status == "cancelled" ? "Conversion cancelled." : "Conversion failed."));
 			} else {
-				const stage = job.status == "queued" ? "Waiting in queue (position " + job.queuePosition + ")" : STAGE_LABELS[job.stage] || job.stage;
+				let stage = STAGE_LABELS[job.stage] || job.stage;
+				if (job.status == "queued") {
+					stage = "Waiting in queue (position " + job.queuePosition;
+					if (job.estimatedWaitSeconds > 0) stage += ", starts in " + formatWait(job.estimatedWaitSeconds);
+					stage += ")";
+				}
 				setStage(stage + "  " + Math.round(job.progress * 100) + "%", job.progress);
 				poll(dialog, jobId, run);
 			}
-		}), failIn(run));
-	}), 1);
+		}), onPollError);
+	}), lostSince ? 3 : 1);
 }
 
 function convert(dialog) {
@@ -439,6 +529,21 @@ function createDialog() {
 		"By default it includes a switch to turn the animation off and on.\n" +
 		"To try settings with a live preview, use the website: " + WEBSITE.replace("https://", "")
 	).wrap().width(560).padBottom(8).row();
+
+	// Refreshes while the dialog is open (elements only update while shown).
+	const serverStatus = dialog.cont.label(() => serverStatusText()).wrap().width(560).left().get();
+	serverStatus.update(() => {
+		if (!state.checking && Time.timeSinceMillis(state.checkedAt) > (state.reachable ? STATUS_INTERVAL_MS : 5000)) refreshServerStatus();
+	});
+	dialog.cont.row();
+	dialog.cont.add(memoryBar()).width(560).height(26).padTop(4).row();
+	const note = dialog.cont.label(() =>
+		"[lightgray]The server is small and free (" + (state.health != null && state.health.memory ? state.health.memory.limitMb : 512) +
+		" MB of memory) and shared by everyone, so conversions take turns. Big ones (long videos, high resolution, many colours or " +
+		"displays) can make it restart, which stops every conversion in progress. If that happens, wait a minute and try lighter settings."
+	).wrap().width(560).padTop(4).padBottom(8).get();
+	note.setFontScale(0.85);
+	dialog.cont.row();
 
 	dialog.cont.table(cons((row) => {
 		row.button("Select file", Icon.upload, () => chooseFile((fi) => {

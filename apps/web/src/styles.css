@@ -118,18 +118,102 @@ header .home-link {
   max-width: 85ch;
 }
 
+.server-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-width: 85ch;
+}
+
+.server-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
 .server {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 0.85rem;
   padding: 0.15rem 0.5rem;
   border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.server .dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+.server.waking .dot {
+  animation: blink 1s steps(2) infinite;
 }
 
 .server.online {
   color: var(--ok);
 }
 
+.server.busy {
+  color: var(--accent);
+}
+
 .server.offline {
   color: var(--error);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.memory {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.memory-bar {
+  display: inline-block;
+  width: 8rem;
+  height: 0.6rem;
+  border: 1px solid var(--border);
+  background: #1b1b20;
+}
+
+.memory-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transition: width 0.4s;
+}
+
+.memory-bar.medium > span {
+  background: var(--accent);
+}
+
+.memory-bar.high > span {
+  background: var(--error);
+}
+
+header .server-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+header .server-notice {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--accent);
+  background: #24242c;
+  color: var(--text);
+  font-size: 0.9rem;
 }
 
 .panel {

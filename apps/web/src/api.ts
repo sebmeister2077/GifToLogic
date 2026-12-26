@@ -55,9 +55,27 @@ export interface JobStatus {
   stage: string;
   progress: number;
   queuePosition: number;
+  /** Rough wait before a queued job starts (missing on older servers). */
+  estimatedWaitSeconds?: number;
   error: string | null;
   stats: JobStats | null;
   warnings: string[];
+}
+
+/** Fields after `queue` are missing on older (self-hosted) servers. */
+export interface ServerHealth {
+  ok: boolean;
+  version: string;
+  queue: number;
+  running?: number;
+  queued?: number;
+  maxQueue?: number;
+  load?: 'idle' | 'busy' | 'full';
+  estimatedWaitSeconds?: number;
+  averageJobSeconds?: number;
+  memory?: { usedMb: number; limitMb: number };
+  uptimeSeconds?: number;
+  notice?: string | null;
 }
 
 export interface JobResult {
@@ -75,14 +93,26 @@ export interface PreviewData {
   accuracy: number[];
 }
 
+/** The server could not be reached, or its host answered for it (sleeping, restarting or crashed). */
+export class ConnectionError extends Error {}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, init);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ConnectionError('Could not reach the server.');
+  }
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  if (!res.ok) {
+    // Render's proxy answers 502/503/504 without our JSON body while the server is down or restarting.
+    if (!body.error && res.status >= 502 && res.status <= 504) throw new ConnectionError(`The server is unavailable (${res.status}).`);
+    throw new Error(body.error ?? `Request failed (${res.status})`);
+  }
   return body;
 }
 
-export function health(): Promise<{ ok: boolean; version: string; queue: number }> {
+export function health(): Promise<ServerHealth> {
   return request('/api/health');
 }
 

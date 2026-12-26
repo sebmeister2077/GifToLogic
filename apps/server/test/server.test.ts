@@ -62,7 +62,7 @@ async function runJob(uploadId: string, options: Record<string, unknown>) {
 
 beforeAll(async () => {
   tmp = mkdtempSync(path.join(os.tmpdir(), 'giftologic-test-'));
-  const config = { ...loadConfig({ ALLOWED_ORIGINS: 'https://giftologic.example' }), tempDir: tmp };
+  const config = { ...loadConfig({ ALLOWED_ORIGINS: 'https://giftologic.example', STATUS_NOTICE: 'Maintenance tonight' }), tempDir: tmp };
   ctx = await buildApp(config, ffmpegPath, { capture: (event, props) => events.push({ event, props }), flush: async () => {} });
 });
 
@@ -169,6 +169,41 @@ describe('server', () => {
     expect(invalid.json().error).toMatch(/colors/);
 
     expect((await ctx.app.inject({ method: 'GET', url: '/api/jobs/nope' })).statusCode).toBe(404);
+  });
+
+  it('reports load, memory and the operator notice, and explains jobs lost to a restart', async () => {
+    const health = (await ctx.app.inject({ method: 'GET', url: '/api/health' })).json();
+    expect(health).toMatchObject({ ok: true, load: 'idle', running: 0, queued: 0, estimatedWaitSeconds: 0, notice: 'Maintenance tonight', memory: { limitMb: 512 } });
+    expect(health.memory.usedMb).toBeGreaterThan(0);
+    // Earlier tests finished jobs, so the average comes from real run times.
+    expect(health.averageJobSeconds).toBeLessThan(30);
+
+    const lost = await ctx.app.inject({ method: 'GET', url: '/api/jobs/from-before-a-restart' });
+    expect(lost.statusCode).toBe(404);
+    expect(lost.json().error).toMatch(/server restarted \d+ seconds ago/);
+  });
+
+  it('fails a job that runs out of memory without taking the server down', async () => {
+    const small = await buildApp({ ...loadConfig({}), tempDir: tmp, workerMemoryMb: 4 }, ffmpegPath, { capture: () => {}, flush: async () => {} });
+    try {
+      const up = await small.app.inject({
+        method: 'POST',
+        url: '/api/uploads',
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: Buffer.from(makeGif(80, 80, 12)),
+      });
+      const created = await small.app.inject({ method: 'POST', url: '/api/jobs', payload: { uploadId: up.json().uploadId, options: { pixelScale: 1, colors: 32 } } });
+      let status = created.json();
+      for (let i = 0; i < 600 && status.status !== 'error' && status.status !== 'done'; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        status = (await small.app.inject({ method: 'GET', url: `/api/jobs/${status.id}` })).json();
+      }
+      expect(status.status).toBe('error');
+      expect(status.error).toMatch(/ran out of memory/);
+      expect((await small.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+    } finally {
+      await small.app.close();
+    }
   });
 
   it('allows the mod (no Origin) and the configured site, but not other origins', async () => {

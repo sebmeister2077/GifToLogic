@@ -118,11 +118,11 @@ The server uses the `ffmpeg-static` binary unless `FFMPEG_PATH` is set.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Health and queue length (also wakes a sleeping Render instance). |
+| `GET` | `/api/health` | Health and load for the status badges in the site and the mod: `queue`, `running`, `queued`, `maxQueue`, `load` (`idle` / `busy` / `full`), `estimatedWaitSeconds`, `averageJobSeconds`, `memory: { usedMb, limitMb }`, `uptimeSeconds`, `notice`. Also wakes a sleeping Render instance. |
 | `GET` | `/api/limits` | Upload limit and default options. |
 | `POST` | `/api/uploads` | Raw file body (`application/octet-stream`, optional `X-Filename`). Returns `{ uploadId, info }`. |
 | `POST` | `/api/jobs` | `{ uploadId, options }`. Options are documented in [`options.ts`](packages/core/src/options.ts). Returns the job status. |
-| `GET` | `/api/jobs/:id` | `{ status, stage, progress, stats, warnings, error }` |
+| `GET` | `/api/jobs/:id` | `{ status, stage, progress, queuePosition, estimatedWaitSeconds, stats, warnings, error }`. A `404` soon after a restart says the job was lost to the restart. |
 | `POST` | `/api/jobs/:id/cancel` | Stops a queued or running job (status becomes `cancelled`); finished jobs are left alone. Returns the job status. |
 | `GET` | `/api/jobs/:id/result` | `{ name, base64, stats, warnings }`; add `?format=msch` to download the file. |
 | `GET` | `/api/jobs/:id/preview` | Simulated playback: `{ width, height, delays, data: base64(zlib(RGB frames)), accuracy }` |
@@ -143,11 +143,14 @@ Uploads and results are deleted after `JOB_TTL_MINUTES`. Clients may send `X-Cli
 | `JOB_TTL_MINUTES` | `15` | How long uploads/results are kept. |
 | `JOB_CONCURRENCY` | `1` | Parallel conversions. |
 | `JOB_TIMEOUT_SECONDS` | `180` | Max conversion time. |
+| `MEMORY_LIMIT_MB` | `512` | The instance's RAM. Only reported to clients (memory bar in the site and the mod). |
+| `WORKER_MEMORY_MB` | `256` | JS heap cap per conversion. A job that needs more fails with "ran out of memory" instead of crashing the whole server. |
+| `STATUS_NOTICE` | unset | Short message shown to everyone in the site and the mod, e.g. after an outage. Remove it to hide the notice. |
 | `RATE_LIMIT_PER_MINUTE` / `UPLOADS_PER_MINUTE` | `240` / `10` | Per-IP rate limits. |
 | `FFMPEG_PATH` | bundled | Custom ffmpeg binary. |
 | `POSTHOG_KEY` / `POSTHOG_HOST` | unset / `https://us.i.posthog.com` | Anonymous usage analytics; off unless the key is set. See [Usage analytics](#usage-analytics). |
 
-The free tier sleeps when idle. The site and the mod show "waking up" while the first request takes about a minute.
+The free tier sleeps when idle and has 512 MB of RAM. The site and the mod show a live status badge: *waking up* while the first request takes about a minute, then the load (idle / busy with queue and wait estimate / full), a memory bar, and `STATUS_NOTICE` if set. If the server restarts mid-conversion (usually out of memory), they keep reconnecting for a few minutes and then tell the user their job was lost to a restart.
 
 ### Usage analytics
 

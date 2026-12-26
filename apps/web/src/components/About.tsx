@@ -59,6 +59,14 @@ export function About() {
           best quality possible, but in a normal game only the displays get built.
         </dd>
 
+        <dt>Why did my conversion fail or get lost?</dt>
+        <dd>
+          The converter runs on one small free server with 512 MB of memory. A very big conversion (long video, high resolution, many colours or
+          displays) is stopped with a <i>ran out of memory</i> error, and in the worst case the whole server restarts, which loses every conversion
+          in progress. The status badge at the top shows how busy the server is and how much memory it is using. Wait a minute and try again with a
+          bigger pixel size, fewer colours or fewer frames.
+        </dd>
+
         <dt>Is it free?</dt>
         <dd>
           Yes, and open source on <a href={REPO_URL}>GitHub</a>. The server may need about a minute to wake up when nobody has used it for a while.

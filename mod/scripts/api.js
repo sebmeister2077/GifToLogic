@@ -25,36 +25,60 @@ function client() {
 	return clientHeader;
 }
 
-function errorText(e) {
+function statusCode(e) {
+	try {
+		if (e.status != null) return Number(e.status.code);
+	} catch (ignored) {}
+	return 0;
+}
+
+/**
+ * Turns a request failure into `{ message, connection }`. `connection` is true when the server could not be reached or its
+ * host answered for it (502-504 while it sleeps or restarts), so callers can retry instead of giving up.
+ * The response body can only be read once, so call this once per error.
+ */
+function describeError(e) {
+	const code = statusCode(e);
 	try {
 		if (e.response != null) {
 			const body = JSON.parse(String(e.response.getResultAsString()));
-			if (body.error) return body.error;
+			if (body.error) return { message: String(body.error), connection: false };
 		}
 	} catch (ignored) {}
-	const msg = e.getMessage ? e.getMessage() : String(e);
-	if (
-		/ConnectException|UnknownHost|timed out/i.test(String(e)) ||
-		/Connection refused|timed out/i.test(String(msg))
-	) {
-		return (
-			"Could not reach the server at " + serverUrl() + ". It may be waking up; try again in a minute."
-		);
+	if (code >= 502 && code <= 504) {
+		return { message: "The server is unavailable right now (" + code + "). It may be waking up or restarting; try again in a minute.", connection: true };
 	}
-	return String(msg);
+	const msg = e.getMessage ? e.getMessage() : String(e);
+	if (code == 0) {
+		if (
+			/ConnectException|UnknownHost|timed out/i.test(String(e)) ||
+			/Connection refused|timed out/i.test(String(msg))
+		) {
+			return {
+				message: "Could not reach the server at " + serverUrl() + ". It may be waking up or restarting; try again in a minute.",
+				connection: true,
+			};
+		}
+		return { message: String(msg), connection: true };
+	}
+	return { message: String(msg), connection: false };
 }
 
 // Newer Rhino resolves `req.timeout(...)` / `req.content(...)` to HttpRequest's public fields of the same name, so set the
 // fields directly; they exist in v7 and v8.
+// onError(message, connectionLost)
 function handle(req, onDone, onError) {
 	req.timeout = TIMEOUT_MS;
-	req.error((e) => onError(errorText(e)))
+	req.error((e) => {
+		const err = describeError(e);
+		onError(err.message, err.connection);
+	})
 		.submit((res) => {
 			let parsed;
 			try {
 				parsed = JSON.parse(String(res.getResultAsString()));
 			} catch (e) {
-				onError("Invalid response from the server.");
+				onError("Invalid response from the server.", false);
 				return;
 			}
 			onDone(parsed);

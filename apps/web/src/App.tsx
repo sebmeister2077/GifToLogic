@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConvertOptions } from '@giftologic/core';
 import { defaultOptions as coreDefaults, convertOptionsSchema } from '@giftologic/core';
 import * as api from './api';
-import type { JobResult, JobStatus, PreviewData, UploadResponse } from './api';
+import type { JobResult, JobStatus, PreviewData, ServerHealth, UploadResponse } from './api';
 import { OptionsForm } from './components/OptionsForm';
 import { About } from './components/About';
 import { LegalFooter } from './components/Legal';
 import { Preview } from './components/Preview';
 import { SourcePreview } from './components/SourcePreview';
+import { formatWait, ServerStatus } from './components/ServerStatus';
+import type { ServerState } from './components/ServerStatus';
 
 const STORAGE_KEY = 'giftologic-options';
 // Most players are on v8; the API default stays v7 for older clients.
@@ -28,7 +30,9 @@ function loadOptions(): ConvertOptions {
   }
 }
 
-type ServerState = 'waking' | 'online' | 'offline';
+/** How often the status badge refreshes once the server is up, and how long a running job survives lost contact. */
+const HEALTH_INTERVAL_MS = 15_000;
+const RECONNECT_FOR_MS = 3 * 60_000;
 
 const STAGE_LABELS: Record<string, string> = {
   queued: 'Waiting in queue',
@@ -43,6 +47,8 @@ const STAGE_LABELS: Record<string, string> = {
 
 export function App() {
   const [server, setServer] = useState<ServerState>('waking');
+  const [health, setHealth] = useState<ServerHealth | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [maxUploadMb, setMaxUploadMb] = useState(50);
   const [options, setOptions] = useState<ConvertOptions>(loadOptions);
   const [file, setFile] = useState<File | null>(null);
@@ -61,26 +67,40 @@ export function App() {
   const uploadAbortRef = useRef<AbortController | null>(null);
   const jobIdRef = useRef<string | null>(null);
 
-  // Render's free tier sleeps; keep retrying until the server answers.
+  // Render's free tier sleeps, and the server restarts if it runs out of memory: keep checking so the badge stays current.
   useEffect(() => {
     let cancelled = false;
-    const tryConnect = async (attempt: number) => {
-      try {
-        await api.health();
-        const l = await api.limits();
-        if (!cancelled) {
+    let timer: number | undefined;
+    let failures = 0;
+    let wasOnline = false;
+    const check = async () => {
+      let delay = 3000;
+      // Background tabs don't need live numbers, but a sleeping server still has to be woken.
+      if (wasOnline && document.hidden) delay = HEALTH_INTERVAL_MS;
+      else {
+        try {
+          const h = await api.health();
+          if (!wasOnline) setMaxUploadMb((await api.limits()).maxUploadMb);
+          if (cancelled) return;
+          wasOnline = true;
+          failures = 0;
+          setHealth(h);
           setServer('online');
-          setMaxUploadMb(l.maxUploadMb);
+          delay = HEALTH_INTERVAL_MS;
+        } catch {
+          if (cancelled) return;
+          failures++;
+          // A cold start takes about a minute; a server that was up and stops answering is restarting or down.
+          if (wasOnline || failures >= 20) setServer('offline');
+          delay = wasOnline ? 5000 : 3000;
         }
-      } catch {
-        if (cancelled) return;
-        if (attempt >= 20) setServer('offline');
-        else setTimeout(() => void tryConnect(attempt + 1), 3000);
       }
+      if (!cancelled) timer = window.setTimeout(() => void check(), delay);
     };
-    void tryConnect(0);
+    void check();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -114,6 +134,7 @@ export function App() {
     if (jobIdRef.current) void api.cancelJob(jobIdRef.current).catch(() => undefined);
     jobIdRef.current = null;
     setStarting(false);
+    setReconnecting(false);
     setUploadProgress(null);
     return run;
   };
@@ -140,11 +161,13 @@ export function App() {
     }
   };
 
-  const poll = (id: string, run: number) => {
+  /** `lostSince` is when contact with the server was lost (null while it answers). */
+  const poll = (id: string, run: number, lostSince: number | null = null) => {
     pollRef.current = window.setTimeout(async () => {
       try {
         const status = await api.getJob(id);
         if (run !== runRef.current) return;
+        setReconnecting(false);
         setJob(status);
         if (status.status === 'done') {
           const [r, p] = await Promise.all([api.getResult(id), api.getPreview(id)]);
@@ -159,9 +182,24 @@ export function App() {
           poll(id, run);
         }
       } catch (e) {
-        if (run === runRef.current) setError((e as Error).message);
+        if (run !== runRef.current) return;
+        // The server may be restarting; keep trying for a while. If it did restart, the next answer explains that the job was lost.
+        const since = lostSince ?? Date.now();
+        if (e instanceof api.ConnectionError && Date.now() - since < RECONNECT_FOR_MS) {
+          setReconnecting(true);
+          setServer('offline');
+          poll(id, run, since);
+          return;
+        }
+        setReconnecting(false);
+        // The job is gone (or unreachable): end it here so Convert works again.
+        jobIdRef.current = null;
+        setJob((j) => j && { ...j, status: 'error' });
+        setError(
+          e instanceof api.ConnectionError ? 'Lost contact with the server for several minutes. It may be down; please try again later.' : (e as Error).message,
+        );
       }
-    }, 800);
+    }, lostSince === null ? 800 : 3000);
   };
 
   const convert = async () => {
@@ -228,9 +266,7 @@ export function App() {
           Upload a file, tune the look and the build cost, and preview exactly what the display will show. Then paste the schematic into Mindustry v7
           or v8. It's free, needs no account, and the schematic uses only vanilla blocks.
         </p>
-        <span className={`server ${server}`}>
-          {server === 'waking' ? 'Waking up the server… (can take ~1 min)' : server === 'online' ? 'Server online' : 'Server unreachable'}
-        </span>
+        <ServerStatus state={server} health={health} />
       </header>
 
       <main>
@@ -281,8 +317,13 @@ export function App() {
             <div className="progress">
               <progress value={job.progress} max={1} />
               <span>
-                {STAGE_LABELS[job.stage] ?? job.stage}
-                {job.queuePosition > 0 ? ` (position ${job.queuePosition})` : ''}
+                {reconnecting
+                  ? 'Lost contact with the server, reconnecting… (it may be restarting)'
+                  : `${STAGE_LABELS[job.stage] ?? job.stage}${
+                      job.queuePosition > 0
+                        ? ` (position ${job.queuePosition}${job.estimatedWaitSeconds ? `, starts in ${formatWait(job.estimatedWaitSeconds)}` : ''})`
+                        : ''
+                    }`}
               </span>
             </div>
           )}
